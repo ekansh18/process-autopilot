@@ -40,6 +40,20 @@ def catalog() -> str:
     return "\n".join(parts)
 
 
+def explain(s: Scenario) -> dict:
+    """The right answer, for people to compare with what the agents said."""
+    planted = s.fault or s.allowed
+    return {
+        "id": s.id,
+        "level": s.level,
+        "tests": _tests(s),
+        "answer": _answer(s),
+        "conclusion": "root_cause" if s.fault else "allowed" if s.allowed else "no_single_cause",
+        "problem": planted.kind if planted else None,
+        "cause": planted.cause.as_dict() if planted else {},
+    }
+
+
 def _tests(s: Scenario) -> str:
     if s.allowed:
         return "Agreed pattern hides a real problem" if s.fault else "Agreed, not a problem"
