@@ -26,6 +26,7 @@ TOOLS = {
     "compare_groups",
     "get_case_timeline",
     "get_policy",
+    "read_notes",
 }
 CALLS = [
     ("describe_log", {}),
@@ -35,6 +36,7 @@ CALLS = [
     ("compare_groups", {"problem": "paid_before_receipt", "dimensions": ["supplier"]}),
     ("compare_groups", {"problem": "paid_before_receipt", "dimensions": ["supplier", "priority"]}),
     ("get_process_map", {}),
+    ("read_notes", {"problem": "paid_before_receipt"}),
     ("get_case_timeline", {"order_id": "PO-00001"}),
 ]
 
@@ -65,7 +67,7 @@ def call_all(toolbox, calls):
     return run(toolbox, use)
 
 
-def test_serves_exactly_the_six_read_only_tools(toolbox):
+def test_serves_exactly_the_expected_read_only_tools(toolbox):
     tools = run(toolbox, lambda client: client.list_tools())
     assert {t.name for t in tools} == TOOLS
     for tool in tools:
@@ -137,7 +139,7 @@ def test_agent_facing_code_never_imports_planted_problems():
                 imported |= {node.module, *(f"{node.module}.{a.name}" for a in node.names)}
             elif isinstance(node, ast.Import):
                 imported |= {a.name for a in node.names}
-        for hidden in ("faults", "scenarios", "erp"):
+        for hidden in ("faults", "scenarios", "erp", "notes"):
             assert f"autopilot.sim.{hidden}" not in imported, file
 
 

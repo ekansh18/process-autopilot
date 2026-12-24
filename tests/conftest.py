@@ -10,6 +10,7 @@ import pytest
 from pm4py.objects.ocel.obj import OCEL
 
 from autopilot.mining.cases import build_cases
+from autopilot.sim.policy import Policy
 
 ORDERS = {
     # id: supplier, priority, amount, band
@@ -122,3 +123,15 @@ def small_ocel() -> OCEL:
 @pytest.fixture(scope="session")
 def small_cases(small_ocel):
     return build_cases(small_ocel)
+
+
+def matching_change(fault) -> dict:
+    """The change that solves a planted problem."""
+    cause = fault.cause.as_dict()
+    if fault.kind == "late_payment":
+        band = cause["amount_band"]
+        others = [a for a in Policy().approvers[band] if a != cause["approver"]]
+        return {"type": "reassign_approvers", "amount_band": band, "approvers": others}
+    paid_early = fault.kind == "paid_before_receipt"
+    rule = "require_goods_receipt" if paid_early else "enable_duplicate_check"
+    return {"type": rule, "scope": cause}

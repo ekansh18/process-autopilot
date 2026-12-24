@@ -13,7 +13,6 @@ from pydantic import BaseModel, ConfigDict
 
 from autopilot.domain import PROBLEM_KINDS
 from autopilot.mining.cases import build_cases
-from autopilot.sim.erp import simulate
 from autopilot.sim.policy import Policy, PolicyChange
 from autopilot.sim.scenarios import Scenario
 
@@ -50,9 +49,7 @@ class ErpControl:
         self._simulate = lru_cache(maxsize=8)(self._simulate_uncached)
 
     def _simulate_uncached(self, policy_json: str, period: int) -> tuple[OCEL, dict]:
-        s = self._scenario
-        policy = Policy.model_validate_json(policy_json)
-        ocel = simulate(s.seed, policy, s.fault, period=period, background=s.background)
+        ocel = self._scenario.simulate(Policy.model_validate_json(policy_json), period)
         return ocel, measure(build_cases(ocel))
 
     def observe(self, policy: Policy, period: int = 0) -> OCEL:

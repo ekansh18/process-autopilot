@@ -11,6 +11,7 @@ from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
 MIN_GROUP = 20  # below this, a high rate is likely to be chance
 MAX_GROUPS = 12
 MAX_FLOWS = 20
+MAX_NOTES = 12
 EXAMPLES = 5
 
 PROBLEM_MEANINGS = {
@@ -102,6 +103,21 @@ def compare_groups(
     }
 
 
+def read_notes(cases: pd.DataFrame, problem: str, where: Where = None) -> dict:
+    """What people wrote on the invoices of orders showing this problem, most frequent first."""
+    _check(problem, PROBLEM_KINDS, "problem")
+    chosen = select(cases, where)
+    affected = chosen[chosen[problem]]
+    counts = sorted(_counts(affected["note"].dropna()).items(), key=lambda item: -item[1])
+    return {
+        "problem": problem,
+        "orders": len(affected),
+        "orders_with_note": sum(count for _, count in counts),
+        "notes": [{"note": note, "orders": count} for note, count in counts[:MAX_NOTES]],
+        "notes_not_shown": max(0, len(counts) - MAX_NOTES),
+    }
+
+
 def process_map(ocel: OCEL, cases: pd.DataFrame, where: Where = None) -> dict:
     """Which activity directly follows which, per order, with counts and median waiting time."""
     chosen = select(cases, where)
@@ -162,6 +178,7 @@ def case_timeline(ocel: OCEL, order_id: str) -> dict:
                 "invoice": invoice["ocel:oid"],
                 "reference": invoice["reference"],
                 "due": _time(pd.Timestamp(invoice["due_date"])),
+                **({"note": invoice["note"]} if pd.notna(invoice.get("note")) else {}),
             }
             for invoice in invoices.to_dict("records")
         ],

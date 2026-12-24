@@ -2,9 +2,12 @@ import json
 
 import pytest
 
+from autopilot.domain import Scope
 from autopilot.mining import analysis
 from autopilot.mining.cases import build_cases
 from autopilot.sim.erp import simulate
+from autopilot.sim.faults import Fault
+from autopilot.sim.notes import PATTERN_NOTES
 from autopilot.sim.scenarios import DEV_SCENARIOS
 
 
@@ -130,6 +133,27 @@ def test_true_cause_ranks_first_among_its_dimensions(scenario):
     top, runner_up = result["groups"][:2]
     assert {d: top[d] for d in cause} == cause
     assert top["rate"] > 3 * runner_up["rate"]
+
+
+def test_read_notes():
+    fault = Fault(kind="late_payment", cause=Scope(approver="Approver B", amount_band="high"),
+                  strength=0.6, notes="not_agreed")  # fmt: skip
+    cases = build_cases(simulate(5, fault=fault))
+    where = fault.cause.as_dict()
+    result = analysis.read_notes(cases, "late_payment", where)
+    affected = analysis.select(cases, where).query("late_payment")
+    assert result["orders"] == len(affected)
+    assert result["orders_with_note"] == affected["note"].notna().sum()
+    assert sum(n["orders"] for n in result["notes"]) == result["orders_with_note"]
+    texts = {n["note"] for n in result["notes"][:3]}
+    assert texts == set(PATTERN_NOTES["not_agreed"]["late_payment"])
+
+
+def test_read_notes_without_any(small_cases):
+    result = analysis.read_notes(small_cases, "late_payment")
+    assert (result["orders"], result["orders_with_note"], result["notes"]) == (1, 0, [])
+    with pytest.raises(ValueError, match="late_payment"):
+        analysis.read_notes(small_cases, "theft")
 
 
 def test_results_are_plain_json(small_ocel, small_cases):

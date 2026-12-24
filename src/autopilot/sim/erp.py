@@ -14,8 +14,9 @@ import pandas as pd
 import simpy
 from pm4py.objects.ocel.obj import OCEL
 
-from autopilot.domain import ProblemKind, amount_band
+from autopilot.domain import PROBLEM_KINDS, ProblemKind, amount_band
 from autopilot.sim.faults import Fault
+from autopilot.sim.notes import EVERYDAY, PATTERN_NOTES
 from autopilot.sim.policy import Policy
 
 START = datetime(2026, 1, 5, tzinfo=timezone.utc)
@@ -86,23 +87,32 @@ def simulate(
     policy: Policy | None = None,
     fault: Fault | None = None,
     *,
+    allowed: Fault | None = None,
     orders: int = 1500,
     period: int = 0,
     background: float = 0.01,
+    noise: dict[ProblemKind, float] | None = None,
 ) -> OCEL:
-    """Run one period. `background` is the chance of each problem happening without a cause."""
+    """Run one period.
+
+    `allowed` behaves like a fault, but the notes on those invoices show it was agreed.
+    `background` is the chance of each problem happening without a cause; `noise` overrides it for
+    single problems.
+    """
     policy = policy or Policy()
     env = simpy.Environment()
     log = _Recorder()
+    patterns = [p for p in (fault, allowed) if p]
+    chances = {kind: background for kind in PROBLEM_KINDS} | (noise or {})
     for supplier in SUPPLIERS:
         log.object(supplier.name, "supplier")
     for number in range(1, orders + 1):
-        env.process(_order(env, log, f"{seed}:{period}", period, number, policy, fault, background))
+        env.process(_order(env, log, f"{seed}:{period}", period, number, policy, patterns, chances))
     env.run()
     return log.to_ocel()
 
 
-def _order(env, log, run, period, number, policy, fault, background):
+def _order(env, log, run, period, number, policy, patterns, chances):
     def rng(purpose: str) -> random.Random:
         return random.Random(f"{run}:{number}:{purpose}")
 
@@ -132,9 +142,20 @@ def _order(env, log, run, period, number, policy, fault, background):
         "approver": approvers[int(rng("approver").random() * len(approvers))],
     }
 
+    def pattern_for(kind: ProblemKind) -> Fault | None:
+        return next((p for p in patterns if p.kind == kind and p.cause.matches(attrs)), None)
+
     def happens(kind: ProblemKind) -> bool:
-        planted = fault is not None and fault.kind == kind and fault.cause.matches(attrs)
-        return rng(kind).random() < (fault.strength if planted else background)
+        pattern = pattern_for(kind)
+        return rng(kind).random() < (pattern.strength if pattern else chances[kind])
+
+    def written_note() -> str | None:
+        for kind in PROBLEM_KINDS:
+            pattern = pattern_for(kind)
+            special = pattern and pattern.notes != "none" and happens(kind)
+            if special and rng("has_pattern_note").random() < 0.8:
+                return rng("pattern_note").choice(PATTERN_NOTES[pattern.notes][kind])
+        return rng("note").choice(EVERYDAY) if rng("has_note").random() < 0.2 else None
 
     def in_scope(scopes) -> bool:
         return any(scope.matches(attrs) for scope in scopes)
@@ -143,6 +164,7 @@ def _order(env, log, run, period, number, policy, fault, background):
     must_wait = not skips_receipt or in_scope(policy.goods_receipt_required)
     slow_approval = happens("late_payment")
     received = env.event()
+    note = written_note()
 
     def goods(lead: float):
         yield env.timeout(lead)
@@ -161,6 +183,7 @@ def _order(env, log, run, period, number, policy, fault, background):
             amount=amount,
             channel=attrs["channel"],
             reference=f"R-{key}",
+            note=note,
             due_date=(now() + timedelta(days=PAYMENT_TERMS_DAYS)).isoformat(),
         )
         log.event(now(), "Receive Invoice", links)

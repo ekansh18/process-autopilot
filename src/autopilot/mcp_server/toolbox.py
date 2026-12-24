@@ -1,4 +1,4 @@
-"""The six questions agents may ask, with every answer stored under an evidence ID."""
+"""The questions agents may ask, with every answer stored under an evidence ID."""
 
 import copy
 import json
@@ -44,6 +44,13 @@ class Toolbox:
             "compare_groups",
             {"problem": problem, "dimensions": dimensions, "where": where or {}},
             lambda: analysis.compare_groups(self._cases, problem, dimensions, where),
+        )
+
+    def read_notes(self, problem: str, where: dict[str, str] | None = None) -> dict:
+        return self._answer(
+            "read_notes",
+            {"problem": problem, "where": where or {}},
+            lambda: analysis.read_notes(self._cases, problem, where),
         )
 
     def get_process_map(self, where: dict[str, str] | None = None) -> dict:

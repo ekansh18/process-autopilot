@@ -27,6 +27,7 @@ def build_cases(ocel: OCEL) -> pd.DataFrame:
     invoices = objects[objects["ocel:type"] == "invoice"].set_index("ocel:oid")
     events["channel"] = events["invoice"].map(invoices["channel"])
     events["reference"] = events["invoice"].map(invoices["reference"]).fillna(events["invoice"])
+    events["note"] = events["invoice"].map(invoices["note"]) if "note" in invoices else None
     events["due"] = events["invoice"].map(pd.to_datetime(invoices["due_date"], utc=True))
 
     orders = objects[objects["ocel:type"] == "order"].set_index("ocel:oid")
@@ -36,6 +37,7 @@ def build_cases(ocel: OCEL) -> pd.DataFrame:
     cases["supplier"] = first("Create Order", "supplier")
     cases["channel"] = first("Receive Invoice", "channel")
     cases["approver"] = first("Approve Invoice", "approver")
+    cases["note"] = first("Receive Invoice", "note")
     cases["created_at"] = first("Create Order", "time")
     cases["received_at"] = first("Receive Goods", "time")
     cases["paid_at"] = first("Pay Invoice", "time")
@@ -56,4 +58,4 @@ def build_cases(ocel: OCEL) -> pd.DataFrame:
     cases["late_payment"] = cases.index.isin(late.index.get_level_values("order"))
 
     dates = ["created_at", "received_at", "paid_at", "due_at", "days_to_pay"]
-    return cases[[*DIMENSIONS, "amount", *dates, *PROBLEM_KINDS]]
+    return cases[[*DIMENSIONS, "amount", *dates, "note", *PROBLEM_KINDS]]

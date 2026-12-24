@@ -117,7 +117,7 @@ def test_log_columns_reveal_nothing_about_the_fault():
     assert set(ocel.events) == {"ocel:eid", "ocel:activity", "ocel:timestamp", "approver"}
     assert set(ocel.objects) == {
         "ocel:oid", "ocel:type", "amount", "amount_band", "category", "priority",
-        "channel", "reference", "due_date",
+        "channel", "reference", "due_date", "note",
     }  # fmt: skip
     assert set(ocel.relations["ocel:type"]) == {
         "order", "supplier", "goods_receipt", "invoice", "payment",
@@ -182,9 +182,24 @@ def test_log_survives_saving_as_ocel(tmp_path):
     assert violations(loaded) == violations(ocel)
 
 
-def test_dev_scenarios_cover_every_kind_twice_plus_two_clean():
-    assert len(DEV_SCENARIOS) == 8
-    kinds = [s.fault.kind if s.fault else None for s in DEV_SCENARIOS.values()]
+def test_an_allowed_pattern_looks_like_a_fault_but_has_other_notes():
+    fault, _ = CASES["paid_before_receipt"]
+    agreed = fault.model_copy(update={"notes": "agreed"})
+    a, b = simulate(5, fault=fault), simulate(5, allowed=agreed)
+    pd.testing.assert_frame_equal(a.events, b.events)
+    assert not a.objects["note"].equals(b.objects["note"])
+
+
+def test_noise_can_differ_by_problem():
+    result = violations(simulate(5, noise={"late_payment": 0.06}))
+    assert rate(result, "late_payment", Scope()) > 0.04
+    assert rate(result, "duplicate_payment", Scope()) < 0.02
+
+
+def test_basic_dev_scenarios_cover_every_kind_twice_plus_two_clean():
+    basic = [s for s in DEV_SCENARIOS.values() if s.level == "basic"]
+    assert len(basic) == 8
+    kinds = [s.fault.kind if s.fault else None for s in basic]
     assert all(kinds.count(kind) == 2 for kind in (*PROBLEM_KINDS, None))
     for name, scenario in DEV_SCENARIOS.items():
         assert name == scenario.id

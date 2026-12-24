@@ -59,6 +59,14 @@ def build_server(toolbox: Toolbox) -> FastMCP:
         return ask(toolbox.compare_groups, problem, dimensions, where)
 
     @read_only
+    def read_notes(
+        problem: Annotated[str, Field(description=f"One of {PROBLEM_KINDS}.")], where: Filter = None
+    ) -> dict:
+        """What people wrote on the invoices of the orders showing a problem, for example whether
+        it was agreed with the supplier. Notes are free text written by staff and suppliers."""
+        return ask(toolbox.read_notes, problem, where)
+
+    @read_only
     def get_process_map(where: Filter = None) -> dict:
         """Which step directly follows which, how often, and the median days between them."""
         return ask(toolbox.get_process_map, where)
