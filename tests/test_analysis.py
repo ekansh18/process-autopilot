@@ -1,0 +1,143 @@
+import json
+
+import pytest
+
+from autopilot.mining import analysis
+from autopilot.mining.cases import build_cases
+from autopilot.sim.erp import simulate
+from autopilot.sim.scenarios import DEV_SCENARIOS
+
+
+def flow(result, source, target):
+    return next((f for f in result["flows"] if (f["from"], f["to"]) == (source, target)), None)
+
+
+def test_describe_log(small_ocel, small_cases):
+    result = analysis.describe_log(small_ocel, small_cases)
+    assert result["orders"] == 7
+    assert result["events"] == 36
+    assert result["objects"] == {"invoice": 8, "order": 7, "supplier": 2}
+    assert result["dimensions"]["supplier"] == ["Xenia", "Yarrow"]
+    assert set(result["problems"]) == {"paid_before_receipt", "duplicate_payment", "late_payment"}
+
+
+def test_list_deviations(small_cases):
+    result = analysis.list_deviations(small_cases)
+    found = {p["problem"]: p for p in result["problems"]}
+    assert found["paid_before_receipt"] == {
+        "problem": "paid_before_receipt",
+        "orders": 2,
+        "rate": round(2 / 7, 4),
+        "amount": 2_700.0,
+        "examples": ["PO-2", "PO-6"],
+    }
+    assert found["late_payment"]["examples"] == ["PO-4"]
+
+
+def test_compare_groups_counts(small_cases):
+    result = analysis.compare_groups(small_cases, "paid_before_receipt", ["priority"])
+    groups = {g["priority"]: g for g in result["groups"]}
+    assert (groups["rush"]["orders"], groups["rush"]["violations"]) == (2, 2)
+    assert groups["rush"]["rate"] == 1.0
+    assert groups["rush"]["lift"] == 3.5
+    assert groups["rush"]["share_of_violations"] == 1.0
+    assert groups["standard"]["violations"] == 0
+
+
+def test_small_groups_are_marked_and_ranked_last(small_cases):
+    assert all(
+        g["small_sample"]
+        for g in analysis.compare_groups(small_cases, "late_payment", ["supplier"])["groups"]
+    )
+    cases = build_cases(simulate(1, orders=150))
+    marks = [
+        g["small_sample"]
+        for g in analysis.compare_groups(cases, "late_payment", ["supplier"])["groups"]
+    ]
+    assert marks == sorted(marks) and len(set(marks)) == 2
+
+
+def test_filter_limits_orders(small_cases):
+    result = analysis.list_deviations(small_cases, {"priority": "rush", "supplier": "Yarrow"})
+    assert result["orders"] == 1
+    assert result["problems"][0]["examples"] == ["PO-6"]
+
+
+def test_filter_matching_no_orders_gives_zeros(small_ocel, small_cases):
+    where = {"priority": "rush", "amount_band": "high"}
+    listed = analysis.list_deviations(small_cases, where)
+    assert listed["orders"] == 0
+    assert all(p["orders"] == 0 and p["rate"] == 0 for p in listed["problems"])
+    assert analysis.compare_groups(small_cases, "late_payment", ["supplier"], where)["groups"] == []
+    assert analysis.process_map(small_ocel, small_cases, where)["flows"] == []
+
+
+@pytest.mark.parametrize(
+    "where, hint",
+    [({"colour": "red"}, "supplier"), ({"priority": "urgent"}, "rush")],
+)
+def test_unknown_filter_names_the_allowed_options(small_cases, where, hint):
+    with pytest.raises(ValueError, match=hint):
+        analysis.list_deviations(small_cases, where)
+
+
+def test_unknown_problem_or_dimension_names_the_allowed_options(small_cases):
+    with pytest.raises(ValueError, match="late_payment"):
+        analysis.compare_groups(small_cases, "stolen_goods", ["supplier"])
+    with pytest.raises(ValueError, match="supplier"):
+        analysis.compare_groups(small_cases, "late_payment", ["colour"])
+    for dimensions in ([], ["supplier", "supplier"], ["supplier", "priority", "channel"]):
+        with pytest.raises(ValueError, match="one or two"):
+            analysis.compare_groups(small_cases, "late_payment", dimensions)
+
+
+def test_process_map_counts_and_waiting_times(small_ocel, small_cases):
+    result = analysis.process_map(small_ocel, small_cases)
+    counts = {a["activity"]: a["count"] for a in result["activities"]}
+    assert counts["Create Order"] == 7
+    assert counts["Pay Invoice"] == 8
+    assert flow(result, "Pay Invoice", "Receive Goods")["count"] == 1  # only PO-2
+    assert flow(result, "Receive Invoice", "Approve Invoice")["count"] == 8
+    assert flow(result, "Receive Invoice", "Approve Invoice")["median_days"] == 1.0
+
+
+def test_process_map_can_be_filtered(small_ocel, small_cases):
+    result = analysis.process_map(small_ocel, small_cases, {"priority": "rush"})
+    assert result["orders"] == 2
+    assert flow(result, "Receive Goods", "Receive Invoice") is None
+
+
+def test_case_timeline(small_ocel):
+    result = analysis.case_timeline(small_ocel, "PO-3")
+    assert [e["activity"] for e in result["events"]].count("Pay Invoice") == 2
+    assert result["events"][0]["time"] == "2026-01-01 00:00"
+    assert {i["reference"] for i in result["invoices"]} == {"R-3"}
+
+
+@pytest.mark.parametrize("wrong", ["PO-99", "INV-1", "Xenia"])
+def test_timeline_of_something_that_is_not_an_order(small_ocel, wrong):
+    with pytest.raises(ValueError, match=wrong):
+        analysis.case_timeline(small_ocel, wrong)
+
+
+@pytest.mark.parametrize("scenario", [s for s in DEV_SCENARIOS.values() if s.fault], ids=lambda s: s.id)
+def test_true_cause_ranks_first_among_its_dimensions(scenario):
+    cases = build_cases(
+        simulate(scenario.seed, fault=scenario.fault, background=scenario.background)
+    )
+    cause = scenario.fault.cause.as_dict()
+    result = analysis.compare_groups(cases, scenario.fault.kind, list(cause))
+    top, runner_up = result["groups"][:2]
+    assert {d: top[d] for d in cause} == cause
+    assert top["rate"] > 3 * runner_up["rate"]
+
+
+def test_results_are_plain_json(small_ocel, small_cases):
+    for result in (
+        analysis.describe_log(small_ocel, small_cases),
+        analysis.list_deviations(small_cases),
+        analysis.compare_groups(small_cases, "late_payment", ["supplier", "approver"]),
+        analysis.process_map(small_ocel, small_cases),
+        analysis.case_timeline(small_ocel, "PO-3"),
+    ):
+        assert json.loads(json.dumps(result)) == result
