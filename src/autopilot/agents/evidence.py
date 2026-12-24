@@ -48,7 +48,8 @@ def unsupported_numbers(text: str, sources: Iterable[Mapping]) -> list[str]:
     """Numbers in a text that are in none of the sources. A fall of 1.5 days may be written
     without the minus."""
     known = [abs(value) for source in sources for value in _numbers(source)]
-    return [m.group(0).strip() for m in NUMBER.finditer(text) if not _is_known(m, known)]
+    found = [m for m in NUMBER.finditer(text) if not _is_known(m, known)]
+    return [m.group(0).strip().rstrip(",") for m in found]
 
 
 def _check_group(finding: Finding, evidence: Mapping[str, dict], cited: Mapping) -> list[str]:
