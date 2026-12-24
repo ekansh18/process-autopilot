@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from autopilot.agents.llm import ModelUnavailable
-from autopilot.agents.repair import WORDS_LIMIT
+from autopilot.agents.repair import NOT_UNDERSTOOD, WORDS_LIMIT, read_words
 from autopilot.api.workspaces import NotFound, Workspaces
 from autopilot.domain import ProblemKind, Scope
 from autopilot.imports.errors import CannotRead
@@ -16,8 +16,9 @@ from autopilot.sim.bench import Bench
 from autopilot.sim.control import Approval
 from autopilot.sim.limits import Task
 from autopilot.sim.policy import PolicyChange
-from autopilot.sim.repair import MAX_RULES, Company
+from autopilot.sim.repair import MAX_RULES, Company, rules_id
 from autopilot.sim.scenarios import DEV_SCENARIOS
+from autopilot.sim.search import search
 
 router = APIRouter(prefix="/api/logs/{log_id}/rules")
 
@@ -107,17 +108,46 @@ def restart(request: Request, log_id: str) -> dict:
 
 
 
-@router.post("/repair", status_code=201)
-async def repair(request: Request, log_id: str, new: NewRepair) -> dict:
-    """Asks the repair agent. It runs like any other run: follow its events, then decide."""
+async def _open(request: Request, log_id: str, new: NewRepair) -> tuple[Bench, Task]:
     bench = await asyncio.to_thread(_bench, request, log_id)
     known = await asyncio.to_thread(lambda: bench.known)
     if not new.group.as_dict():
         raise CannotRead("Choose a group first, in \"Find the cause\".")
     if any(value not in known[name] for name, value in new.group.as_dict().items()):
         raise CannotRead("There is no such group in this log.")
-    task = Task(problem=new.problem, group=new.group)
+    return bench, Task(problem=new.problem, group=new.group)
+
+
+@router.post("/repair", status_code=201)
+async def repair(request: Request, log_id: str, new: NewRepair) -> dict:
+    """Asks the repair agent. It runs like any other run: follow its events, then decide."""
+    _, task = await _open(request, log_id, new)
     try:
         return request.app.state.runs.repair(log_id, task, new.limits).summary()
     except ValidationError as error:  # settings that are not allowed; no values in there
         raise ModelUnavailable("The settings in .env are not valid.") from error
+
+
+@router.post("/search")
+async def plain_search(request: Request, log_id: str, new: NewRepair) -> dict:
+    """Code searches for rules. A model is asked only to read limits, if there are any."""
+    bench, task = await _open(request, log_id, new)
+    understood: list[dict] = []
+    if new.limits.strip():
+        try:
+            model = request.app.state.connect()
+        except ValidationError as error:
+            raise ModelUnavailable("The settings in .env are not valid.") from error
+        understood, _ = await read_words(model, new.limits.strip(), bench.known)
+        if understood is None:
+            raise CannotRead(NOT_UNDERSTOOD)
+        limits = tuple(u["limit"] for u in understood if u["limit"])
+        task = Task(problem=task.problem, group=task.group, limits=limits)
+    try:
+        found, tests = await asyncio.to_thread(
+            search, bench.company, task, on_test=lambda rules: bench.test(rules, by="search")
+        )
+    except ValueError as error:  # too many tests already
+        raise CannotRead(str(error)) from error
+    answer = {"understood": understood, "found": found and rules_id(found), "tested": tests}
+    return answer | await asyncio.to_thread(bench.state)

@@ -30,7 +30,7 @@ export interface Effects {
 export interface RuleTest {
   id: string;
   rules: Change[];
-  by: "you" | "agent";
+  by: "you" | "search" | "agent";
   effects: Effects;
 }
 

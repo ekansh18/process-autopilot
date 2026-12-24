@@ -4,7 +4,7 @@ It lists the sets of rules that should work according to the log alone, best gue
 few of them, and keeps the best one that is good enough.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from itertools import combinations, product
 
 import numpy as np
@@ -37,7 +37,12 @@ def obvious(task: Task) -> Rules:
     return (ReassignApprovers(amount_band=band, approvers=others or today),)
 
 
-def search(company: Company, task: Task, most_tests: int = 8) -> tuple[Rules | None, int]:
+def search(
+    company: Company,
+    task: Task,
+    most_tests: int = 8,
+    on_test: Callable[[Rules], object] = lambda rules: None,
+) -> tuple[Rules | None, int]:
     """The best set that is good enough, or None, and how many tests it took."""
     cases, known = company.compare(())[0], company.known()
     by_approver = task.problem == "late_payment"
@@ -47,6 +52,7 @@ def search(company: Company, task: Task, most_tests: int = 8) -> tuple[Rules | N
         if tests == most_tests:
             break
         rules = check_rules(rules, known)
+        on_test(rules)
         result = judge(company, task, rules)
         tests += 1
         merit = (result["problem_in_group"]["removed_share"], -result["added_days_to_pay"])
@@ -58,7 +64,6 @@ def search(company: Company, task: Task, most_tests: int = 8) -> tuple[Rules | N
 def _approver_sets(cases: pd.DataFrame, task: Task) -> Iterator[Rules]:
     """Sets that take the group's approver out, those that overload nobody first."""
     band, slow = task.group.amount_band, task.group.approver
-    bands = [band] if band else list(Policy().approvers)
     everyone = sorted({a for names in Policy().approvers.values() for a in names})
     away = {li.approver for li in task.limits if isinstance(li, ApproverUnavailable)}
     alone = [li.group.amount_band for li in task.limits if isinstance(li, LeaveAlone)]
@@ -67,16 +72,18 @@ def _approver_sets(cases: pd.DataFrame, task: Task) -> Iterator[Rules]:
     work = {b: {a: int(today.get((b, a), 0)) for a in everyone} for b in Policy().approvers}
 
     def choices(b: str) -> list[tuple[str, ...] | None]:
-        names = [a for a in free if not (b in bands and a == slow)]
-        sets = [s for n in range(1, len(names) + 1) for s in combinations(names, n)]
+        """None leaves the band as it is."""
         if b in alone:
             return [None]
-        return sets if b in bands else [None, *sets]
+        names = [a for a in free if a != slow or band not in (b, None)]
+        sets = [s for n in range(1, len(names) + 1) for s in combinations(names, n)]
+        sets = [s for s in sets if s != Policy().approvers[b]]
+        return sets if b == band else [None, *sets]
 
     ranked = []
     for picked in product(*(choices(b) for b in work)):
         rules = {b: names for b, names in zip(work, picked, strict=True) if names}
-        if not rules or any(b not in rules for b in bands):
+        if not rules or (band and band not in rules):
             continue
         after = dict.fromkeys(everyone, 0.0)
         for b, shares in work.items():

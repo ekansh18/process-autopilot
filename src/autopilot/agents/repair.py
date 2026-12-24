@@ -49,6 +49,7 @@ MAX_CORRECTIONS = 2
 WORDS_LIMIT = COMMENT_LIMIT
 
 LIMIT = TypeAdapter(Limit)
+NOT_UNDERSTOOD = "The limits could not be read. Try to say them in shorter sentences."
 # Figures that may be named without citing a test, because the instructions contain them.
 GIVEN = {"figures": [ENOUGH_REMOVED, MAX_EXTRA_DAYS, LATE_BY_CHANCE, SPARE - 1, 1_000, 10_000, 6]}
 
@@ -196,21 +197,10 @@ class RepairAgent:
         update: State = {}
         unchecked: list[str] = []
         if state["words"]:
-            form = limits_form(state["words"], self._bench.known)
-            read, calls = await hand_over(
-                self._model,
-                "submit_limits",
-                form,
-                [SystemMessage(READER), HumanMessage(prompts.tag("text", state["words"]))],
-            )
+            understood, calls = await read_words(self._model, state["words"], self._bench.known)
             update["llm_calls"] = state["llm_calls"] + calls
-            if read is None:
-                reason = "The limits could not be read. Try to say them in shorter sentences."
-                return update | self._end("read_limits", "inconclusive", reason)
-            understood = [
-                {"words": w.words, "limit": w.as_limit() and _dump(w.as_limit())}
-                for w in read.wishes
-            ]
+            if understood is None:
+                return update | self._end("read_limits", "inconclusive", NOT_UNDERSTOOD)
             new = [LIMIT.validate_python(u["limit"]) for u in understood if u["limit"]]
             known = {li.model_dump_json(): li for li in (*task.limits, *new)}
             task = task.model_copy(update={"limits": tuple(known.values())})
@@ -395,6 +385,20 @@ class RepairAgent:
     def _end(self, step: str, outcome: str, reason: str) -> State:
         self._log.emit(step, "ended", outcome=outcome, reason=reason)
         return {"outcome": outcome}
+
+
+async def read_words(
+    model: Model, words: str, known: dict[str, list[str]]
+) -> tuple[list[dict] | None, int]:
+    """Each wish with the limit it became, or None where code can't check it. Also returns the
+    number of requests."""
+    form = limits_form(words, known)
+    messages = [SystemMessage(READER), HumanMessage(prompts.tag("text", words))]
+    read, calls = await hand_over(model, "submit_limits", form, messages)
+    if read is None:
+        return None, calls
+    limits = [(w.words, w.as_limit()) for w in read.wishes]
+    return [{"words": said, "limit": li and _dump(li)} for said, li in limits], calls
 
 
 def _wrong_choice(result: Repair, tests: dict[str, dict], refused: list[str]) -> list[str]:

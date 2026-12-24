@@ -285,3 +285,31 @@ def test_without_a_key_nothing_is_started(tmp_path):
     with TestClient(create_app(tmp_path, no_model)) as client:
         assert client.post("/api/logs/s03/rules/repair", json=ask).status_code == 503
         assert client.get("/api/runs").json() == []
+
+
+def test_plain_search_needs_a_model_only_to_read_limits(tmp_path):
+    where = {"supplier": "Nordwind Metall", "priority": "rush"}
+    ask = {"problem": "paid_before_receipt", "group": where}
+    words = "At most 9 invoices by hand. Leave edi alone."
+    read = ("submit_limits", {"wishes": [
+        {"words": "At most 9 invoices by hand", "kind": "most_invoices_held", "number": 9},
+        {"words": "Leave edi alone", "kind": "leave_alone", "group": {"channel": "edi"}},
+    ]})  # fmt: skip
+    url, models = "/api/logs/s01/rules/search", [Script(read)]
+
+    def connect():
+        if not models:
+            raise ModelUnavailable("No key.")
+        return models.pop()
+
+    with TestClient(create_app(tmp_path, connect)) as client:
+        strict = client.post(url, json=ask | {"limits": words}).json()
+        assert [u["limit"]["type"] for u in strict["understood"]] == [
+            "most_invoices_held", "leave_alone",
+        ]  # fmt: skip
+        assert strict["found"] is None  # too many of the group's orders come by edi
+        assert client.post(url, json=ask | {"limits": words}).status_code == 503
+        free = client.post(url, json=ask).json()
+        found = next(t for t in free["tests"] if t["id"] == free["found"])
+        assert found["rules"] == [{"type": "require_goods_receipt", "scope": where}]
+        assert {t["by"] for t in free["tests"]} == {"search"} and free["applied"] is None

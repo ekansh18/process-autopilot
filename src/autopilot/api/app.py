@@ -58,6 +58,7 @@ def create_app(
     async def lifespan(app: FastAPI):
         folder.mkdir(parents=True, exist_ok=True)
         async with AsyncSqliteSaver.from_conn_string(str(folder / "paused.sqlite")) as saver:
+            app.state.connect = connect
             app.state.workspaces = Workspaces()
             app.state.benches = rules.Benches(folder / "rules", app.state.workspaces)
             app.state.runs = Runs(

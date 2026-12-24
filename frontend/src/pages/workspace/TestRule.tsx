@@ -1,5 +1,5 @@
 import { Check as Tick, FlaskConical, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AskForRules } from "../../components/AskForRules.tsx";
 import { api, type ServerStatus } from "../../lib/api.ts";
 import { effectRows, firstRule, isComplete, newRule, RULE_KINDS } from "../../lib/rules.ts";
@@ -40,6 +40,8 @@ function Tests({ log, problem, where, go, server, state, onState }: Props & { st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [asked, setAsked] = useState<RuleTest>();
+  const question = useRef<HTMLDivElement>(null);
+  useEffect(() => question.current?.scrollIntoView({ block: "nearest" }), [asked?.id]);
   const act = async (work: () => Promise<RuleState>) => {
     setBusy(true);
     setError(undefined);
@@ -96,6 +98,7 @@ function Tests({ log, problem, where, go, server, state, onState }: Props & { st
       <AskForRules
         log={log} problem={problem} where={where} server={server}
         onTests={() => void api.rules(log.id).then(onState, () => undefined)}
+        onState={onState} onChoose={(id) => setAsked(tests.find((t) => t.id === id))}
       />
       {tests.length > 0 && (
         <section className="card">
@@ -105,7 +108,7 @@ function Tests({ log, problem, where, go, server, state, onState }: Props & { st
               <thead>
                 <tr>
                   <th>Without → with the rules</th>
-                  {tests.map((t, i) => <th key={t.id}>Test {i + 1}{t.by === "agent" && <small>By the AI</small>}{t.id === applied && <small>In force</small>}</th>)}
+                  {tests.map((t, i) => <th key={t.id}>Test {i + 1}{t.by !== "you" && <small>{t.by === "agent" ? "By the AI agent" : "By the search"}</small>}{t.id === applied && <small>In force</small>}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -134,7 +137,7 @@ function Tests({ log, problem, where, go, server, state, onState }: Props & { st
             </table>
           </div>
           {asked && (
-            <div className="decision" role="group" aria-label="Your decision">
+            <div ref={question} className="decision" role="group" aria-label="Your decision">
               <h3>Put this in force?</h3>
               <RuleList rules={asked.rules} />
               <div className="row">

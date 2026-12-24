@@ -15,6 +15,8 @@ from autopilot.sim.repair import MAX_RULES, Company, Rules, check_rules, rules_i
 
 MAX_TESTS = 30
 
+By = Literal["you", "search", "agent"]
+
 
 class Test(BaseModel):
     """One set of rules and what it did in the simulator."""
@@ -24,7 +26,7 @@ class Test(BaseModel):
 
     id: str
     rules: Rules
-    by: Literal["you", "agent"] = "you"
+    by: By = "you"
     effects: dict
 
 
@@ -81,7 +83,7 @@ class Bench:
             "next_period": self.company.test(applied.rules, period=1) if applied else None,
         }
 
-    def test(self, rules: Sequence[PolicyChange], by: Literal["you", "agent"] = "you") -> Test:
+    def test(self, rules: Sequence[PolicyChange], by: By = "you") -> Test:
         checked = check_rules(rules, self.known)
         name = rules_id(checked)
         done = next((t for t in self.tests if t.id == name), None)

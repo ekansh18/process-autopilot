@@ -14,7 +14,12 @@ from autopilot.sim.limits import (
     Task,
     judge,
 )
-from autopilot.sim.policy import EnableDuplicateCheck, ReassignApprovers, RequireGoodsReceipt
+from autopilot.sim.policy import (
+    EnableDuplicateCheck,
+    Policy,
+    ReassignApprovers,
+    RequireGoodsReceipt,
+)
 from autopilot.sim.repair import Company
 from autopilot.sim.scenarios import DEV_SCENARIOS
 from autopilot.sim.search import obvious, search
@@ -91,3 +96,13 @@ def test_plain_search_respects_limits_and_the_number_of_tests():
     assert tests <= 8 and judge(company, case.task, rules)["good"]
     assert search(company, case.task, most_tests=0) == (None, 0)
     assert obvious(case.task) != rules
+
+
+@pytest.mark.parametrize("group", [{"approver": "Approver B"}, {"supplier": "Orchard Tools"}])
+def test_plain_search_never_names_the_approvers_of_today(group):
+    company = Company(PRACTICE["p01"].scenario)
+    tried = []
+    search(company, Task(problem="late_payment", group=Scope(**group)), 6, on_test=tried.append)
+    today = {b: tuple(a) for b, a in Policy().approvers.items()}
+    assert len(tried) == 6 == len(set(tried))
+    assert not any(r.approvers == today[r.amount_band] for rules in tried for r in rules)

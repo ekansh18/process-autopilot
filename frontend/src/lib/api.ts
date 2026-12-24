@@ -1,3 +1,4 @@
+import type { Found } from "./repair.ts";
 import type {
   CasePage, Change, Check, Comparison, Group, GroupFacts, Log, LogEntry, ProcessMap, RuleState, RunEvent, Standout, Status, StepPage,
   Timeline, Truth,
@@ -101,6 +102,8 @@ export const api = {
   rules: (id: string) => call<RuleState>(logPath(id, "rules")),
   testRules: (id: string, rules: Change[]) => call<RuleState & { id: string }>(logPath(id, "rules/tests"), post({ rules })),
   applyRules: (id: string, set: string) => call<RuleState>(logPath(id, "rules/apply"), post({ id: set })),
+  searchRules: (id: string, problem: string, group: Group, limits: string) =>
+    call<RuleState & Found>(logPath(id, "rules/search"), post({ problem, group, limits })),
   repair: (id: string, problem: string, group: Group, limits: string) =>
     call<RunSummary>(logPath(id, "rules/repair"), post({ problem, group, limits })),
   undoRules: (id: string) => call<RuleState>(logPath(id, "rules/undo"), post({})),

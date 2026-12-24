@@ -14,6 +14,13 @@ export interface Understood {
   limit: Limit | null;
 }
 
+/** What the search by code found. `found` is the test of the best set. */
+export interface Found {
+  understood: Understood[];
+  found: string | null;
+  tested: number;
+}
+
 export interface Repair {
   understood: Understood[];
   tests: number;

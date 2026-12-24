@@ -164,6 +164,9 @@ dd { margin: 0; }
 
 textarea { display: block; max-width: 80ch; line-height: 1.5; resize: vertical; }
 .wide { display: grid; gap: 0.25rem; font-weight: 500; }
+.ways { display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 1rem; }
+.ways dt { font-weight: 600; }
+.ways dd { max-width: 80ch; margin: 0; color: var(--soft); }
 .understood { display: grid; gap: 0.5rem; margin-top: 0.4rem; padding: 0; list-style: none; }
 .understood li { display: grid; gap: 0.1rem; padding-left: 0.8rem; border-left: 3px solid var(--rule); }
 .understood q { color: var(--soft); }
