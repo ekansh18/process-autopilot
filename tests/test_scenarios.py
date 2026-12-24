@@ -21,4 +21,7 @@ def test_every_part_of_the_cause_is_needed(scenario):
     assert exact >= 50
     for dimension in cause:
         looser = Scope(**{k: v for k, v in cause.items() if k != dimension})
-        assert sum(looser.matches(r) for r in rows) >= 1.4 * exact, f"{dimension} is redundant"
+        # Orders that fit the looser cause but not the true one. They stay healthy, which is
+        # the evidence that this dimension matters, so there must be enough of them.
+        contrast = sum(looser.matches(r) for r in rows) - exact
+        assert contrast >= 50, f"{dimension} is redundant"
