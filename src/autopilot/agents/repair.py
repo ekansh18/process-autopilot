@@ -6,6 +6,7 @@ A model reads the limits and tries rules. Code does the rest: it runs every test
 refuses a proposal that was not tested or breaks a limit, and applies only what a person approved.
 """
 
+import asyncio
 import json
 from collections.abc import Sequence
 from typing import Literal, TypedDict
@@ -91,18 +92,18 @@ A set is good if it
 - and keeps every limit the person set. Each test tells you which of these hold.
 
 How to work:
-- Start with the simplest set that could keep all limits. Work out from the situation how much work
-  each approver would get before you test.
+- Start with the simplest set that could keep all limits. Test it soon instead of calculating: each
+  test shows exactly how much work everyone gets and what goes wrong, and you have several tests.
 - Rules in a set work together. If someone gets too much work, give another amount band to people
   who have room, in the same set.
-- A scope can only name values, it can't exclude any. To leave a part of a group alone, write one
-  rule for each of the other values. For example, leaving out rush orders by email takes a rule for
-  standard orders and one for each other channel.
+- A scope can only name values, it can't exclude any. To leave a part of a group alone, write rules
+  for the other values of the fields that describe that part. Together they reach everything else.
 - Rules for orders outside the group cost something and solve nothing.
 - The rules will be used for the next six months, not the ones you test on. Prefer a set that is
   clearly good over one that only just passes, and don't stop at the first one that barely does.
-- Sometimes no set is good, because the limits rule it out. Say so once your tests or the figures
-  show it. That is a useful answer. Do not propose a set that breaks a limit.
+- Sometimes no set is good, because the limits rule it out. Say so once the figures and at least one
+  test show it. That is a useful answer. Do not propose a set that breaks a limit.
+- Some wishes can't be checked by code. Keep them in mind, but never claim that they are met.
 
 Finish with submit_repair, on its own. The explanation is for the person who decides: two or three
 plain sentences on why this set and not a simpler one, and what it costs. Every number in it must be
@@ -193,6 +194,7 @@ class RepairAgent:
         """The person's words become limits that code can check. Later words add to earlier ones."""
         task, first = Task.model_validate(state["task"]), not state["messages"]
         update: State = {}
+        unchecked: list[str] = []
         if state["words"]:
             form = limits_form(state["words"], self._bench.known)
             read, calls = await hand_over(
@@ -212,13 +214,15 @@ class RepairAgent:
             new = [LIMIT.validate_python(u["limit"]) for u in understood if u["limit"]]
             known = {li.model_dump_json(): li for li in (*task.limits, *new)}
             task = task.model_copy(update={"limits": tuple(known.values())})
+            unchecked = [u["words"] for u in understood if not u["limit"]]
             self._log.emit("read_limits", "limits_read", understood=understood)
         update["task"] = _dump(task)
         if first:
-            facts = situation(self._bench.company, task)
+            facts = await asyncio.to_thread(situation, self._bench.company, task)
             opening = [
                 prompts.tag("task", _dump(task)),
                 prompts.tag("the_person_wrote", state["words"] or "(no limits)"),
+                prompts.tag("wishes_that_cannot_be_checked", unchecked),
                 prompts.tag("situation", facts),
             ]
             return update | {
@@ -226,14 +230,16 @@ class RepairAgent:
                 "messages": [SystemMessage(REPAIRER), HumanMessage("\n".join(opening))],
             }
         # New limits change what earlier tests mean.
-        again = {
-            name: self._answer(name, RULES.validate_python(t["rules"]), task) if "rules" in t else t
-            for name, t in state["tests"].items()
-        }
+        again = dict(state["tests"])
+        for name, old in state["tests"].items():
+            if "rules" in old:
+                rules = RULES.validate_python(old["rules"])
+                again[name] = await asyncio.to_thread(self._answer, name, rules, task)
         note = [
             "The person rejected your proposal. Find a different set, or say that none is good.",
             prompts.tag("their_comment", state["words"] or "(none)"),
             prompts.tag("limits_now", _dump(task)["limits"]),
+            prompts.tag("wishes_that_cannot_be_checked", unchecked),
             prompts.tag("your_tests_judged_again", list(again.values())[1:]),
         ]
         return update | {
@@ -355,7 +361,8 @@ class RepairAgent:
     async def apply(self, state: State) -> State:
         approval = Approval.model_validate(state["approval"])
         rules = RULES.validate_python(state["tests"][state["result"]["test_id"]]["rules"])
-        self._bench.test(rules, by="agent")  # the person may have cleared the tests meanwhile
+        # The person may have cleared the tests meanwhile.
+        await asyncio.to_thread(self._bench.test, rules, by="agent")
         self._bench.apply(rules_id(rules), approval)
         self._log.emit("apply", "applied", change_id=approval.change_id)
         return {}
@@ -363,7 +370,7 @@ class RepairAgent:
     async def next_period(self, state: State) -> State:
         task = Task.model_validate(state["task"])
         rules = RULES.validate_python(state["tests"][state["result"]["test_id"]]["rules"])
-        found = judge(self._bench.company, task, rules, period=1)
+        found = await asyncio.to_thread(judge, self._bench.company, task, rules, period=1)
         self._log.emit("next_period", "verified", **found)
         return self._end("next_period", "applied", "The rules are in force.")
 

@@ -72,7 +72,7 @@ export function Workspace({ id, route, server }: { id: string; route: Route; ser
       {route.step === "problem" && <DefineProblem {...props} />}
       {route.step === "cause" && <FindCause {...props} server={server} />}
       {route.step === "report" && <TakeAway {...props} />}
-      {route.step === "rule" && <TestRule {...props} />}
+      {route.step === "rule" && <TestRule {...props} server={server} />}
     </>
   );
 }

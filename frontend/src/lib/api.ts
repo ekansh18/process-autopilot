@@ -14,7 +14,7 @@ export interface ServerStatus {
 export interface RunSummary {
   id: string;
   source: string;
-  engine: "ai" | "rules";
+  engine: "ai" | "rules" | "repair";
   problem: string | null;
   status: Status;
   outcome: string | null;
@@ -101,6 +101,8 @@ export const api = {
   rules: (id: string) => call<RuleState>(logPath(id, "rules")),
   testRules: (id: string, rules: Change[]) => call<RuleState & { id: string }>(logPath(id, "rules/tests"), post({ rules })),
   applyRules: (id: string, set: string) => call<RuleState>(logPath(id, "rules/apply"), post({ id: set })),
+  repair: (id: string, problem: string, group: Group, limits: string) =>
+    call<RunSummary>(logPath(id, "rules/repair"), post({ problem, group, limits })),
   undoRules: (id: string) => call<RuleState>(logPath(id, "rules/undo"), post({})),
   restartRules: (id: string) => call<RuleState>(logPath(id, "rules/restart"), post({})),
   report: async (id: string, problem: string, where: Group) => {

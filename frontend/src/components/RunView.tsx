@@ -67,7 +67,7 @@ export function RunView({ events, status, onDecide, truth, controls }: Props) {
             <h2 id="agents-title">What the agents did</h2>
             <Timeline story={story} status={status} now={route.find((s) => s.state === "now")?.id} onEvidence={setOpen} />
             {pending && onDecide && (
-              <Decision key={pending.change_id + events.length} change={pending.change} onDecide={(ok, comment) => onDecide(pending.change_id, ok, comment)} />
+              <Decision key={pending.change_id + events.length} changes={[pending.change]} onDecide={(ok, comment) => onDecide(pending.change_id, ok, comment)} />
             )}
             {truth && story.outcome && <Answer truth={truth} finding={finding} outcome={story.outcome} />}
           </div>

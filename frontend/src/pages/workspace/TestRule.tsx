@@ -1,13 +1,16 @@
 import { Check as Tick, FlaskConical, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { api } from "../../lib/api.ts";
+import { AskForRules } from "../../components/AskForRules.tsx";
+import { api, type ServerStatus } from "../../lib/api.ts";
 import { effectRows, firstRule, isComplete, newRule, RULE_KINDS } from "../../lib/rules.ts";
 import type { Change, RuleState, RuleTest, Truth } from "../../lib/types.ts";
 import { useLoad } from "../../lib/useLoad.ts";
 import { changeInWords, conclusionTitle, groupTitle, plain, sentence, titleOf } from "../../lib/words.ts";
 import type { StepProps } from "../Workspace.tsx";
 
-export function TestRule(props: StepProps) {
+type Props = StepProps & { server: ServerStatus };
+
+export function TestRule(props: Props) {
   if (props.log.kind !== "purchasing") {
     return (
       <section className="card">
@@ -21,7 +24,7 @@ export function TestRule(props: StepProps) {
   return <Bench {...props} />;
 }
 
-function Bench(props: StepProps) {
+function Bench(props: Props) {
   const { log } = props;
   const loaded = useLoad(log.id, () => api.rules(log.id));
   const [changed, setChanged] = useState<RuleState>();
@@ -31,7 +34,7 @@ function Bench(props: StepProps) {
   return <Tests {...props} state={state} onState={setChanged} />;
 }
 
-function Tests({ log, problem, where, go, state, onState }: StepProps & { state: RuleState; onState: (s: RuleState) => void }) {
+function Tests({ log, problem, where, go, server, state, onState }: Props & { state: RuleState; onState: (s: RuleState) => void }) {
   const { choices, tests, applied } = state;
   const [rules, setRules] = useState<Change[]>(() => [firstRule(problem?.problem, where, choices.approvers)]);
   const [busy, setBusy] = useState(false);
@@ -90,15 +93,19 @@ function Tests({ log, problem, where, go, state, onState }: StepProps & { state:
         </details>
       </section>
       {error && <p className="card error" role="alert">{error}</p>}
+      <AskForRules
+        log={log} problem={problem} where={where} server={server}
+        onTests={() => void api.rules(log.id).then(onState, () => undefined)}
+      />
       {tests.length > 0 && (
         <section className="card">
-          <h2>Your tests</h2>
+          <h2>All tests</h2>
           <div className="scroll">
             <table className="tests">
               <thead>
                 <tr>
                   <th>Without → with the rules</th>
-                  {tests.map((t, i) => <th key={t.id}>Test {i + 1}{t.id === applied && <small>In force</small>}</th>)}
+                  {tests.map((t, i) => <th key={t.id}>Test {i + 1}{t.by === "agent" && <small>By the AI</small>}{t.id === applied && <small>In force</small>}</th>)}
                 </tr>
               </thead>
               <tbody>

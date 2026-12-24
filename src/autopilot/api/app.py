@@ -5,7 +5,7 @@ import tempfile
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, Header, Request, UploadFile
@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from autopilot.agents.graph import COMMENT_LIMIT
 from autopilot.agents.llm import ChatModel, Model, ModelUnavailable
 from autopilot.api import explore, rules
-from autopilot.api.runs import Busy, Engine, Runs
+from autopilot.api.runs import Busy, Runs
 from autopilot.api.workspaces import NotFound, Workspaces
 from autopilot.evals import catalog
 from autopilot.imports.build import import_log
@@ -41,7 +41,7 @@ class _Body(BaseModel):
 
 class NewRun(_Body):
     source: str
-    engine: Engine = "rules"
+    engine: Literal["ai", "rules"] = "rules"
     problem: str | None = None
 
 
@@ -60,7 +60,9 @@ def create_app(
         async with AsyncSqliteSaver.from_conn_string(str(folder / "paused.sqlite")) as saver:
             app.state.workspaces = Workspaces()
             app.state.benches = rules.Benches(folder / "rules", app.state.workspaces)
-            app.state.runs = Runs(folder, saver, connect, app.state.workspaces)
+            app.state.runs = Runs(
+                folder, saver, connect, app.state.workspaces, app.state.benches
+            )
             yield
             await app.state.runs.close()
 

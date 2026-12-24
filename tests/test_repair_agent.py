@@ -3,13 +3,17 @@
 import asyncio
 import json
 import re
+import time
 
 import pytest
+from fastapi.testclient import TestClient
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from test_graph import Script
 
 from autopilot.agents.events import EventLog
+from autopilot.agents.llm import ModelUnavailable
 from autopilot.agents.repair import FIRST_TESTS, LATER_TESTS, RepairAgent, limits_form
+from autopilot.api.app import create_app
 from autopilot.evals.repair_cases import PRACTICE
 from autopilot.sim.bench import Bench
 from autopilot.sim.control import ApprovalMissing
@@ -135,7 +139,8 @@ def test_invented_numbers_cost_the_text_but_not_the_rules(run):
     wrong = submit("T1", "It removes 91.7% of the problem.")
     state, log, _, _ = run(READ, SPLIT, wrong, wrong, wrong)
     assert types(log).count("answer_rejected") == 2
-    assert log.events[-1].type == "approval_requested" and log.events[-1].payload["explanation"] == ""
+    end = log.events[-1]
+    assert end.type == "approval_requested" and end.payload["explanation"] == ""
 
 
 def test_numbers_from_cited_tests_and_the_persons_own_words_are_fine(run, company):
@@ -233,3 +238,50 @@ def test_the_form_for_limits_offers_only_what_the_log_has(company):
         {"wishes": [{"words": "at most  5", "kind": "most_invoices_held", "number": 5}]}
     )
     assert good.wishes[0].as_limit().invoices == 5
+
+
+# Over HTTP
+
+
+def test_a_person_asks_follows_and_approves_over_http(tmp_path):
+    where = {"supplier": "Nordwind Metall", "priority": "rush"}
+    fitting = ("test_rules", {"rules": [{"type": "require_goods_receipt", "scope": where}]})
+    model = Script(fitting, submit("T1", "It fits exactly."))
+    url = "/api/logs/s01/rules/repair"
+    ask = {"problem": "paid_before_receipt", "group": where}
+    with TestClient(create_app(tmp_path, lambda: model)) as client:
+        assert client.post(url, json=ask | {"group": {}}).status_code == 422
+        assert client.post(url, json=ask | {"group": {"supplier": "X"}}).status_code == 422
+        assert client.post("/api/logs/claims/rules/repair", json=ask).status_code == 404
+        run = client.post(url, json=ask).json()
+        assert run["engine"] == "repair" and run["problem"] == "paid_before_receipt"
+        waiting = until(client, run["id"], "waiting")
+        name = waiting["events"][-1]["payload"]["change_id"]
+        tests = client.get("/api/logs/s01/rules").json()
+        assert [t["by"] for t in tests["tests"]] == ["agent"] and tests["applied"] is None
+
+    with TestClient(create_app(tmp_path, lambda: Script())) as client:  # restarted meanwhile
+        path = f"/api/runs/{run['id']}/decision"
+        assert client.post(path, json={"change_id": "x", "approved": True}).status_code == 409
+        assert client.post(path, json={"change_id": name, "approved": True}).status_code == 202
+        assert until(client, run["id"], "finished")["outcome"] == "applied"
+        assert client.get("/api/logs/s01/rules").json()["applied"] == name
+
+
+def until(client, run_id, status):
+    for _ in range(300):
+        run = client.get(f"/api/runs/{run_id}").json()
+        if run["status"] == status:
+            return run
+        time.sleep(0.1)
+    raise AssertionError(f"Still {run['status']}: {run['events'][-1:]}")
+
+
+def test_without_a_key_nothing_is_started(tmp_path):
+    def no_model():
+        raise ModelUnavailable("No key.")
+
+    ask = {"problem": "late_payment", "group": {"approver": "Approver B"}}
+    with TestClient(create_app(tmp_path, no_model)) as client:
+        assert client.post("/api/logs/s03/rules/repair", json=ask).status_code == 503
+        assert client.get("/api/runs").json() == []

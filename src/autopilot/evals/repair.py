@@ -39,8 +39,8 @@ NONE = "no_good_rule"
 
 ONE_ANSWER = (
     REPAIRER.partition("How to work:")[0]
-    + """You can't test anything. Work it out from the situation and answer once with submit_rules. If the
-limits rule out every good set, say that there is none."""
+    + """You can't test anything. Work it out from the situation and answer once with submit_rules.
+If the limits rule out every good set, say that there is none."""
 )
 
 

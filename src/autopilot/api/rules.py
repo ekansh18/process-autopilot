@@ -1,15 +1,20 @@
 """Testing rules on a purchasing example."""
 
+import asyncio
 import threading
 from pathlib import Path
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from autopilot.agents.llm import ModelUnavailable
+from autopilot.agents.repair import WORDS_LIMIT
 from autopilot.api.workspaces import NotFound, Workspaces
+from autopilot.domain import ProblemKind, Scope
 from autopilot.imports.errors import CannotRead
 from autopilot.sim.bench import Bench
 from autopilot.sim.control import Approval
+from autopilot.sim.limits import Task
 from autopilot.sim.policy import PolicyChange
 from autopilot.sim.repair import MAX_RULES, Company
 from autopilot.sim.scenarios import DEV_SCENARIOS
@@ -45,6 +50,15 @@ class Chosen(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     id: str
+
+
+class NewRepair(BaseModel):
+    """The problem and group to repair, and the person's limits in their own words."""
+
+    model_config = ConfigDict(extra="forbid")
+    problem: ProblemKind
+    group: Scope
+    limits: str = Field("", max_length=WORDS_LIMIT)
 
 
 # Plain functions, so that a simulation runs in its own thread and doesn't hold up others.
@@ -91,3 +105,19 @@ def restart(request: Request, log_id: str) -> dict:
     bench.restart()
     return bench.state()
 
+
+
+@router.post("/repair", status_code=201)
+async def repair(request: Request, log_id: str, new: NewRepair) -> dict:
+    """Asks the repair agent. It runs like any other run: follow its events, then decide."""
+    bench = await asyncio.to_thread(_bench, request, log_id)
+    known = await asyncio.to_thread(lambda: bench.known)
+    if not new.group.as_dict():
+        raise CannotRead("Choose a group first, in \"Find the cause\".")
+    if any(value not in known[name] for name, value in new.group.as_dict().items()):
+        raise CannotRead("There is no such group in this log.")
+    task = Task(problem=new.problem, group=new.group)
+    try:
+        return request.app.state.runs.repair(log_id, task, new.limits).summary()
+    except ValidationError as error:  # settings that are not allowed; no values in there
+        raise ModelUnavailable("The settings in .env are not valid.") from error
