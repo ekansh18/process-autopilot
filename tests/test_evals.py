@@ -6,12 +6,14 @@ from langchain_core.messages import AIMessage
 
 from autopilot.agents.llm import ModelUnavailable, QuotaReached
 from autopilot.agents.rules import RulesModel
+from autopilot.evals import demo
 from autopilot.evals.catalog import catalog
 from autopilot.evals.runner import SYSTEMS, load, run_all
 from autopilot.evals.scoring import score
 from autopilot.evals.table import table
 from autopilot.settings import ROOT
-from autopilot.sim.scenarios import DEV_SCENARIOS
+from autopilot.sim.control import ErpControl
+from autopilot.sim.scenarios import DEV_SCENARIOS, HELD_BACK_SCENARIOS
 
 S01, CLEAN = DEV_SCENARIOS["s01"], DEV_SCENARIOS["s04"]
 CAUSE = {"supplier": "Nordwind Metall", "priority": "rush"}
@@ -99,6 +101,7 @@ class Limited(RulesModel):
     """Works for a while, then runs into a limit."""
 
     def __init__(self, allowed, error=None):
+        super().__init__()
         self.left, self.error = allowed, error or QuotaReached("limit")
 
     async def ask(self, *args, **kwargs):
@@ -191,3 +194,20 @@ def test_systems():
 
 def test_the_scenario_catalogue_is_up_to_date():
     assert (ROOT / "docs" / "scenarios.md").read_text() == catalog()
+
+
+def test_the_dashboard_shows_the_published_results():
+    shown = json.loads((demo.TARGET / "results.json").read_text())["scenarios"]
+    assert [s["id"] for s in shown] == list(HELD_BACK_SCENARIOS)
+    for path in demo.RESULTS.glob("*.jsonl"):
+        system = path.stem.split("--")[0]
+        for row in load(path):
+            scenario = next(s for s in shown if s["id"] == row["scenario"])
+            assert scenario["systems"][system] == {k: row[k] for k in demo.KEEP}
+
+
+def test_a_recording_shows_what_the_erp_really_does_after_approval():
+    replay = json.loads((demo.TARGET / "runs" / "h01.json").read_text())
+    change = replay["events"][-1]["payload"]["change"]
+    expected = demo._after_approval(ErpControl(HELD_BACK_SCENARIOS["h01"]), change)
+    assert replay["after_approval"] == expected

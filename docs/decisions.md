@@ -46,3 +46,18 @@ The rules used to look only at the most frequent problem. They now check all thr
 
 ## 15. Notes must be read before blaming or excusing anyone (milestone 4)
 Code refuses a conclusion about a group until the notes of exactly that group have been read. "Allowed" is only accepted if it cites notes. Whether a note really shows an agreement is a question of meaning, so that part is left to the investigator and the critic.
+
+## 16. The scored agents are locked by fingerprints (milestone 5)
+Uploaded logs needed changes to the tools and prompts the agents use. A test compares every request sent to the model with the version that was scored, so the published result still describes this code. Uploaded logs get their own wording.
+
+## 17. Agents explain uploaded logs, but change nothing (milestone 5)
+A fix is only worth proposing if it can be tested first. The simulator can test one, a file can't. So a run on an uploaded log ends with the explanation.
+
+## 18. The dashboard replays recorded runs (milestone 6)
+A visitor should not need a key or have to wait. The page shows the real runs from the final evaluation and stops at the approval. What happens after it is computed by the ERP code and stored with the recording. The run with the wrong answer is one of the five on the first page.
+
+## 19. No login, but closed to other websites (milestone 5)
+The server listens only on the user's own computer. Without more, any website open in the same browser could still send it requests, for example to start runs that use up the AI quota. It therefore refuses requests that come from another website or use another host name.
+
+## 20. Other AI services need a switch (milestone 5)
+By default the key can only be sent to two addresses, both free. To use another service, which may cost money, a user has to allow it with a second setting. A mistyped address alone can't send the key away.

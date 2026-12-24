@@ -4,16 +4,19 @@
   python -m autopilot.evals --system agents            model from .env; continues if run again
   python -m autopilot.evals --table                    show results so far, run nothing
   python -m autopilot.evals --catalog                  rewrite docs/scenarios.md
+  python -m autopilot.evals --export-demo FOLDER       write the recorded runs for the dashboard
 """
 
 import argparse
 import asyncio
 import re
 import sys
+from pathlib import Path
 
 from autopilot.agents.llm import ChatModel, ModelUnavailable
 from autopilot.agents.rules import RulesModel
 from autopilot.evals.catalog import catalog
+from autopilot.evals.demo import export
 from autopilot.evals.runner import SYSTEMS, load, run_all
 from autopilot.evals.table import table
 from autopilot.settings import ROOT, Settings
@@ -31,7 +34,11 @@ def main() -> None:
     parser.add_argument("--only", nargs="+", metavar="ID", help="just these scenarios")
     parser.add_argument("--table", action="store_true")
     parser.add_argument("--catalog", action="store_true")
+    parser.add_argument("--export-demo", type=Path, metavar="FOLDER", help="steps of every run")
     args = parser.parse_args()
+    if args.export_demo:
+        print(f"{export(args.export_demo)} recordings written.")
+        return
     if args.catalog:
         (ROOT / "docs" / "scenarios.md").write_text(catalog())
         return
