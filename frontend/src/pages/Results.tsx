@@ -97,8 +97,38 @@ export function Results() {
             </ul>
           </section>
         </div>
+        <RepairScore />
         <RealData />
     </>
+  );
+}
+
+/** From docs/results.md. */
+const REPAIRS: [way: string, right: number][] = [
+  ["Repair agent", 15],
+  ["Limits read by the AI, then search by code", 15],
+  ["The same model, one answer without tests", 12],
+  ["Search by code that can't read limits", 8],
+  ["The obvious rule for the group", 4],
+];
+
+function RepairScore() {
+  return (
+    <section className="card prose">
+      <h2>And the rules it finds?</h2>
+      <p>
+        16 more unseen cases: a problem, its group, and limits in a person's own words. A set of rules counts if it still works in the next
+        six months, which no test had seen. In 5 cases no set can work, and saying so is the right answer.
+      </p>
+      <table className="versus">
+        <thead><tr><th>Way</th><th className="n">Right</th></tr></thead>
+        <tbody>{REPAIRS.map(([way, right]) => <tr key={way}><td>{way}</td><td className="n">{right} of 16</td></tr>)}</tbody>
+      </table>
+      <p>
+        The AI is needed to understand the limits. Once they are clear, the search does as well as the agent, in seconds. That is why the
+        page offers the search first. All of this is simulated, and 16 cases are few.
+      </p>
+    </section>
   );
 }
 

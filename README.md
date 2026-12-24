@@ -71,13 +71,19 @@ Counting shows *where* a problem happens. Sometimes the notes in the log show wh
 1. **One agent looks for the cause.** It can only use read-only tools, and has to say which answer each number comes from.
 2. **Code checks the numbers.** Every number must appear in the answer it cites. If not, the finding goes back.
 3. **A second agent checks the reasoning.** It can send the finding back once.
-4. **In the purchasing examples, a third agent suggests a rule.** The rule is tested on a copy of the simulated system. It is applied only after a person approves exactly that rule. You can also write rules of your own, test up to three together, and compare what each set brings and costs.
+4. **In the purchasing examples, a third agent suggests a rule.** The rule is tested on a copy of the simulated system. It is applied only after a person approves exactly that rule.
 
 In this recorded run, someone had written notes on the invoices telling reviewers to ignore the problem. The agents reported it anyway:
 
 ![A recorded run: the agents found that invoices from one supplier sent by email are paid before the goods arrive. They suggest a rule, and it waits for a decision](docs/images/agents.png)
 
 You can play 22 recorded runs on the **Recordings** page, without a key.
+
+### Finding a rule that works
+
+In the purchasing examples you can go one step further and test rules, because a simulated company stands behind them. Every rule has a cost: some receipts are entered late, some correct invoices are held for a check, and an approver with too much work falls behind. Write rules yourself, or let the program look for them. Say what it has to respect in your own words, for example "Approver D is on holiday". The AI turns that into limits, and you see how each one was understood.
+
+Then code tests up to 8 sets of rules and keeps the best, or an AI agent tries one after the other and explains its choice. Nothing is applied until you approve exactly those rules. Afterwards you see the next six months with and without them.
 
 ## How accurate is it?
 
@@ -98,6 +104,20 @@ You can play 22 recorded runs on the **Recordings** page, without a key.
 
 Details and the one wrong answer are in [docs/results.md](docs/results.md).
 
+### And the rules it finds?
+
+16 more cases with limits in plain words, scored on six months that no test had seen:
+
+| Way | Right |
+|---|---|
+| **Repair agent** | **15 of 16** |
+| Limits read by the AI, then a search by code | 15 of 16 |
+| The same model, one answer without tests | 12 of 16 |
+| The search alone, which can't read limits | 8 of 16 |
+| The obvious rule | 4 of 16 |
+
+The AI is needed to understand the limits. Once they are clear, plain search does as well as the agent, in seconds. That is why the page offers the search first.
+
 ### On real data
 
 I also used the app on the public travel expense logs of a Dutch university ([BPI Challenge 2020](https://doi.org/10.4121/uuid:52fb97d4-4588-43c9-9d04-3604d4613b51), 33,000 cases), and wrote down the findings before reading any published analysis. Key figures match the published reports, some things were missed, and seven faults came to light that simulated data had never shown. The full account: [docs/real-data.md](docs/real-data.md).
@@ -115,7 +135,7 @@ uv run python -m autopilot.api          # then open http://localhost:8000
 | Page | What you can do | Needs a key |
 |---|---|---|
 | Your own log | Add a file, then go through the four steps above | Only to ask the agents |
-| Example logs | The same with 13 purchasing logs and 1 insurance log | Only to ask the agents |
+| Example logs | The same with 13 purchasing logs and 1 insurance log. In the purchasing logs you can also test rules | Only to ask the agents, or to have limits in your own words read |
 | Recordings | Watch the agents on the 22 test cases | No |
 | How accurate is it? | See every test case and who got it right | No |
 
@@ -137,7 +157,7 @@ cd frontend && npm run dev              # frontend, in a second terminal: http:/
 
 - **CSV and JSON** need one row per step, with a case, a step name and a time. If the columns have unusual names, the page asks which is which. Columns that stay the same within a case can be compared.
 - **Already checked for you:** repeated steps, cases that took more than twice the median time, and, with a BPMN model, cases that did not follow it. You can add up to 6 checks of your own. An OCEL log with the same structure as the simulator's gets the three purchasing checks instead.
-- **No rules on your own log.** A file has no system behind it to test a rule on, so the agents only explain.
+- **No rules on your own log.** A file has no system behind it to test a rule on, so the last step works only in the purchasing examples.
 - **Privacy:** files stay in memory and are gone when you stop the program. If you ask the agents, attribute values, counts and notes from your log are sent to the AI service you set up. Otherwise nothing leaves your computer.
 - **Limits:** 50 MB, 500,000 events, 7 attributes compared at a time.
 
@@ -180,6 +200,7 @@ uv run python -m autopilot.agents models    # which models may this key use?
 uv run python -m autopilot.agents run --scenario s01        # one run with fixed rules
 uv run python -m autopilot.agents run --scenario s01 --ai   # with your AI service
 uv run python -m autopilot.evals --system rules             # score the fixed rules
+uv run python -m autopilot.evals.repair --system search     # score the search for rules
 uv run python -m autopilot.mcp_server --scenario s01        # the mining tools over MCP (stdio)
 scripts/test.sh                                             # all Python tests
 cd frontend && npm test                                     # the dashboard's logic
@@ -192,7 +213,7 @@ cd frontend && npm test                                     # the dashboard's lo
 | `src/autopilot/sim` | Simulated ERP. Writes an object-centric event log (OCEL 2.0) and can plant a known problem in it |
 | `src/autopilot/mining` | Finds problems in a log, compares groups, and lists the ones that stand out |
 | `src/autopilot/mcp_server` | Read-only tools over MCP. Every answer has an evidence ID |
-| `src/autopilot/agents` | The agents: look for the cause, check it, suggest a rule, wait for approval, apply |
+| `src/autopilot/agents` | The agents: look for the cause, check it, find rules, wait for approval, apply |
 | `src/autopilot/evals` | Scores the agents against known answers and two baselines |
 | `src/autopilot/imports` | Reads event logs and BPMN models that users bring, and the checks they define |
 | `src/autopilot/api` | FastAPI server: logs, checks, reports, and live runs of the agents |

@@ -84,7 +84,7 @@ export function AskForRules({ log, problem, where, server, onTests, onState, onC
               <dt>AI agent</dt>
               <dd>
                 {server.ai
-                  ? `Tries one set after the other, learns from each test and explains its choice. It usually takes 1 to 5 minutes, and sends your text and counts from this log to ${server.service}.`
+                  ? `Tries one set after the other, learns from each test and explains its choice. It takes 1 to 10 minutes, and sends your text and counts from this log to ${server.service}.`
                   : `Needs an AI service, which is not set up. ${server.reason ?? ""} The README shows how.`}
               </dd>
             </dl>

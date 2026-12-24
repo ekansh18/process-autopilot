@@ -21,6 +21,16 @@ Simulated ERP ─► event log (OCEL 2.0) ─► detect (code)
 
 **Code computes, agents reason.** Every figure comes from a tool answer with an evidence ID. A claim whose number is not in the answer it cites is sent back.
 
+Finding rules is a second, separate loop. It starts only when a person asks:
+
+```
+read the limits (LLM) ─► try rules (LLM + test tool, up to 8 tests) ─► check (code)
+      ─► PERSON APPROVES (pause) ─► apply (code) ─► next six months (code)
+           └─ rejected with a comment: one more round, up to 4 tests
+```
+
+Code refuses a proposal that was not tested or breaks a limit, and a "no good rule" when a test was good. A plain search by code does the same job without the middle step, and is offered first.
+
 ## Parts
 
 | Part | Decisions |
@@ -44,6 +54,8 @@ Simulated ERP ─► event log (OCEL 2.0) ─► detect (code)
 
 ## Limits
 
+- Finding a group shows where a problem is concentrated. It does not prove the cause.
+- Rules can be tested on the simulated company only, not on an uploaded log. They change company rules, not the process model.
 - The copy used to test a fix runs on the same simulator as the "real" ERP, so effects are simulated.
 - Rules can have side effects: late receipts, invoices held for a check, overloaded approvers. How strong they are is our assumption, not measured in a company. The scored and recorded runs were made without them, so the effects shown there are a best case.
 - The evidence check proves that a number exists in the cited answer, not that it is about the right group. The critic covers that part.

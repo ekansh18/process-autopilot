@@ -50,7 +50,7 @@ export const Home = () => (
         <dl>
           <dt>You</dt><dd>decide what a problem is and what to do about it.</dd>
           <dt>Code</dt><dd>counts, compares the groups and checks the numbers.</dd>
-          <dt>AI agents</dt><dd>read notes and explain, only if you ask them.</dd>
+          <dt>AI agents</dt><dd>read notes, explain, and look for rules, only if you ask them.</dd>
         </dl>
         <p className="hint">An event log is a table of steps: which case, what happened, and when. Most business systems can export one.</p>
       </div>
