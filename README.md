@@ -98,6 +98,10 @@ You can play 22 recorded runs on the **Recordings** page, without a key.
 
 Details and the one wrong answer are in [docs/results.md](docs/results.md).
 
+### On real data
+
+I also used the app on the public travel expense logs of a Dutch university ([BPI Challenge 2020](https://doi.org/10.4121/uuid:52fb97d4-4588-43c9-9d04-3604d4613b51), 33,000 cases), and wrote down the findings before reading any published analysis. Key figures match the published reports, some things were missed, and seven faults came to light that simulated data had never shown. The full account: [docs/real-data.md](docs/real-data.md).
+
 ## Run it
 
 Needs [uv](https://docs.astral.sh/uv/), Python 3.12 and [Node.js](https://nodejs.org) 22.18 or newer. No API key is needed to start:

@@ -33,11 +33,36 @@ The logs are not part of this repository. To repeat the test, download them from
 | Is a trip declared later than two months after it ended? | 309 of 6,449 (5%) | Unit 65458 in 2017: 11%, against 4% elsewhere |
 | Does the process follow the description? | Domestic 2018: 88% of cases. 2017: almost none | 2017 had no approval step by the administration |
 
+Trip dates are estimates that employees entered with the permit. The log doesn't hold the real dates, so "before the trip" means before the planned start.
+
 **What an analyst could take to a meeting**
 
 - **A missing project is the best sign that a request for payment will fail.** None of the 496 requests without a project was paid. A required field in the form could prevent most of these.
 - **Budget 425 and project 426 look like placeholders for "no permit".** That would explain why nearly all trips there started without approval. Someone who knows the system has to confirm it.
 - **A rejection is expensive.** International declarations with a rejection take a median of 16 days until payment, those without 9.
+
+## Compared with published reports
+
+Read only after the findings above were committed: the reports by [DFKI and Saarland University](https://icpmconference.org/2020/wp-content/uploads/sites/4/2020/10/ICPM_2020_paper_99.pdf) (A), [Pontificia Universidad Católica de Chile](https://icpmconference.org/2020/wp-content/uploads/sites/4/2020/10/ICPM_2020_paper_142.pdf) (B) and [Sberbank](https://icpmconference.org/2020/wp-content/uploads/sites/4/2020/10/ICPM_2020_paper_100.pdf) (C). I looked up the parts on the same questions. The [winning report](https://icpmconference.org/2020/awards/) could not be found online.
+
+| Topic | This test | Reports |
+|---|---|---|
+| Domestic declarations paid without approval | 2 | 2 (A) |
+| Declared more than two months after the trip | 309 | 308 (A) |
+| Trips without a permit | 448 never approved, nearly all in unit 65454 | Unit 65454 skipped the permit 448 times (B). 449 share one permit that "could be a dummy" (A) |
+| 2017 and 2018 differ | No approval by the administration in 2017 | A pre-approver did that step in 2017 (A) |
+| What slows declarations down | Higher amounts and rejections | The same (A, B) |
+
+**Missed by this test**
+
+- **Automatic approvals.** In 696 cases the administration approved within 5 seconds of submission, probably by the system (A).
+- **Claims that may have been filed twice.** 62 requests for payment have the same amount as a travel declaration and were paid within five days of it (A). The app can't compare across logs.
+- **The cost of an extra approver.** Domestic declarations that also go to the budget owner need 67 hours on average for approval instead of 21 (C).
+- **Small groups.** Unit 65480 declares late most often: 5 of 9 cases. The app ignores groups below 20 cases on purpose, because they can look bad by chance.
+
+**Not found in the parts I read:** that requests without a project are never paid, and that small trips start before approval most often.
+
+The reports don't always agree either. C reports double payments, A finds no solid evidence for any.
 
 ## A first answer that was wrong
 
@@ -75,7 +100,7 @@ The repaired number check gives the same result as before on every recorded find
 
 ## What the app could not answer
 
-- **Double payments across cases.** The app looks at one case at a time.
+- **Double payments across cases.** The app looks at one case at a time. No case in the four logs of single requests was paid twice.
 - **Who submitted a declaration**, the traveller or someone else. The log only names roles.
 - **How long each step takes.** The process map shows median waits, but there is no overview of typical durations by group.
 - **Automatic forwarding after 7 days.** The log does not mark it.

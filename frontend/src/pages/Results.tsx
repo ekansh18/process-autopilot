@@ -97,7 +97,32 @@ export function Results() {
             </ul>
           </section>
         </div>
+        <RealData />
     </>
+  );
+}
+
+/** From docs/real-data.md. Real logs have no known answers, so there is no score here. */
+function RealData() {
+  return (
+    <section className="card prose">
+      <h2>And on real data?</h2>
+      <p>
+        The app was also tried on the public travel expense logs of a Dutch university (BPI Challenge 2020):
+        33,000 cases in five logs. Nobody knows the right answers there, so this shows whether the app is useful, not how accurate it is.
+      </p>
+      <ul>
+        <li><strong>Confirmed by published reports:</strong> two payments without approval, about 450 trips without a permit in one department, and about 309 late declarations.</li>
+        <li><strong>Missed:</strong> approvals made automatically within seconds, and claims that may have been filed twice in different logs.</li>
+        <li><strong>A wrong turn:</strong> a check that knew only one of two possible approvers pointed at the wrong trips. A check can now name both.</li>
+        <li><strong>The agents</strong> found nothing the fixed rules had not found. These logs have no notes to read.</li>
+        <li><strong>Seven faults came to light</strong> that simulated data had never shown. The worst one refused correct answers of the agents. All are repaired.</li>
+      </ul>
+      <p className="hint">
+        Data: B. van Dongen, <a href="https://doi.org/10.4121/uuid:52fb97d4-4588-43c9-9d04-3604d4613b51" target="_blank" rel="noreferrer">BPI Challenge 2020</a>,
+        4TU.ResearchData, CC BY-NC 4.0. The full account is in docs/real-data.md.
+      </p>
+    </section>
   );
 }
 
