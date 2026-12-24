@@ -35,7 +35,14 @@ uv run python -m autopilot.api          # then open http://localhost:8000
 | Live | Run the agents on a practice scenario | Only for AI. Fixed rules work without |
 | Your own log | Investigate your own process | Only for AI. Fixed rules work without |
 
-The server is reachable only from your own computer. It has no login, so do not put it on the internet as it is.
+This is one server: FastAPI answers under `/api` and also serves the built page. The server is reachable only from your own computer. It has no login, so do not put it on the internet as it is.
+
+To work on the code, run the two parts separately. The page then updates as you edit it, and passes its requests on to the backend:
+
+```bash
+uv run python -m autopilot.api          # backend, port 8000
+cd frontend && npm run dev              # frontend, in a second terminal: http://localhost:5173
+```
 
 ## Use your own process data
 
@@ -93,7 +100,7 @@ uv run python -m autopilot.agents run --scenario s01 --ai   # with your AI servi
 uv run python -m autopilot.evals --system rules             # score the fixed rules
 uv run python -m autopilot.mcp_server --scenario s01        # the mining tools over MCP (stdio)
 scripts/test.sh                                             # all Python tests
-scripts/test_dashboard.sh                                   # the dashboard, in a real browser
+cd frontend && npm test                                     # the dashboard's logic
 ```
 
 ## What is here

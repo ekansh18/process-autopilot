@@ -19,5 +19,3 @@ data/
 # frontend
 frontend/dist/
 frontend/.npm-cache/
-frontend/.browsers/
-.playwright*/
