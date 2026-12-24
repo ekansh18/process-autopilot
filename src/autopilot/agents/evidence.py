@@ -1,7 +1,7 @@
 """Checks an agent's claims against stored tool answers. Plain code, no language model."""
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 
 from autopilot.agents.schemas import Finding
 
@@ -42,6 +42,13 @@ def check_finding(finding: Finding, evidence: Mapping[str, dict]) -> list[str]:
     if finding.conclusion != "no_single_cause":
         problems += _check_group(finding, evidence, cited)
     return problems
+
+
+def unsupported_numbers(text: str, sources: Iterable[Mapping]) -> list[str]:
+    """Numbers in a text that are in none of the sources. A fall of 1.5 days may be written
+    without the minus."""
+    known = [abs(value) for source in sources for value in _numbers(source)]
+    return [m.group(0).strip() for m in NUMBER.finditer(text) if not _is_known(m, known)]
 
 
 def _check_group(finding: Finding, evidence: Mapping[str, dict], cited: Mapping) -> list[str]:

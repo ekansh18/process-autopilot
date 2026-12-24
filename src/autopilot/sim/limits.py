@@ -4,8 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from autopilot.domain import ProblemKind, Scope
-from autopilot.sim.policy import Approver, PolicyChange, ReassignApprovers, _Frozen
+from autopilot.domain import DIMENSIONS, ProblemKind, Scope
+from autopilot.sim.policy import Approver, Policy, PolicyChange, ReassignApprovers, _Frozen
 from autopilot.sim.repair import Company, Rules
 
 ENOUGH_REMOVED = 0.8  # share of the problem in the chosen group that has to go
@@ -114,13 +114,41 @@ def judge(company: Company, task: Task, rules: Rules, period: int = 0) -> dict:
         "problem_in_group": {
             "before": had,
             "after": has,
-            "removed_percent": round(100 * (1 - has / had), 1) if had else 0.0,
+            "removed_share": round(1 - has / had, 3) if had else 0.0,
         },
         "added_days_to_pay": extra,
         "late_payments": {"before": late[0], "after": late[1]},
         "goals": goals,
         "limits": limits,
         "good": all(goals.values()) and all(li["kept"] for li in limits),
+    }
+
+
+def situation(company: Company, task: Task) -> dict:
+    """What the log says about the group before any rule: where its affected orders are, and how
+    much work each approver has."""
+    cases = company.compare(())[0]
+    group = cases
+    for name, value in task.group.as_dict().items():
+        group = group[group[name] == value]
+    inside = {
+        name: {
+            value: {"orders": len(part), "affected": int(part[task.problem].sum())}
+            for value, part in group.groupby(name)
+        }
+        for name in DIMENSIONS
+        if name not in task.group.as_dict()
+    }
+    work = cases.groupby(["amount_band", "approver"]).size()
+    return {
+        "orders": len(cases),
+        "group": {"orders": len(group), "affected": int(group[task.problem].sum())},
+        "inside_the_group": inside,
+        "approvers_today": Policy().model_dump(mode="json")["approvers"],
+        "orders_per_approver": {
+            band: {who: int(n) for (b, who), n in work.items() if b == band}
+            for band in Policy().approvers
+        },
     }
 
 

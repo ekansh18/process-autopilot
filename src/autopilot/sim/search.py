@@ -49,7 +49,7 @@ def search(company: Company, task: Task, most_tests: int = 8) -> tuple[Rules | N
         rules = check_rules(rules, known)
         result = judge(company, task, rules)
         tests += 1
-        merit = (result["problem_in_group"]["removed_percent"], -result["added_days_to_pay"])
+        merit = (result["problem_in_group"]["removed_share"], -result["added_days_to_pay"])
         if result["good"] and (best is None or merit > best[0]):
             best = (merit, rules)
     return (best[1] if best else None), tests
