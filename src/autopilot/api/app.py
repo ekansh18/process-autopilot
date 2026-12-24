@@ -18,7 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from autopilot.agents.graph import COMMENT_LIMIT
 from autopilot.agents.llm import ChatModel, Model, ModelUnavailable
-from autopilot.api import explore
+from autopilot.api import explore, rules
 from autopilot.api.runs import Busy, Engine, Runs
 from autopilot.api.workspaces import NotFound, Workspaces
 from autopilot.evals import catalog
@@ -59,6 +59,7 @@ def create_app(
         folder.mkdir(parents=True, exist_ok=True)
         async with AsyncSqliteSaver.from_conn_string(str(folder / "paused.sqlite")) as saver:
             app.state.workspaces = Workspaces()
+            app.state.benches = rules.Benches(folder / "rules", app.state.workspaces)
             app.state.runs = Runs(folder, saver, connect, app.state.workspaces)
             yield
             await app.state.runs.close()
@@ -165,6 +166,7 @@ def create_app(
             runs().forget(log_id)
 
     app.include_router(explore.router)
+    app.include_router(rules.router)
 
     @app.get("/api/runs")
     async def all_runs() -> list[dict]:

@@ -2,11 +2,18 @@
 
 Every random draw is tied to (seed, period, order, purpose). Changing a policy therefore
 never changes the luck of an unrelated order, so before/after differences come only from
-the change itself. For the same reason approvers have no shared queue: moving work to an
-approver does not slow that approver down.
+the change itself. For the same reason approvers have no shared queue.
+
+Rules cost nothing here unless `side_effects` is on. Then honest orders feel them too:
+- Requiring the goods receipt: some receipts are entered late, and the payment waits for that.
+- Checking for duplicates: some honest invoices are held until a person has looked at them.
+- Changing approvers: someone who gets more work than they can handle falls behind, a bit more
+  every day.
+How strong these are is an assumption, not measured in a company.
 """
 
 import random
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +29,12 @@ from autopilot.sim.policy import Policy
 START = datetime(2026, 1, 5, tzinfo=timezone.utc)
 PERIOD_DAYS = 180
 PAYMENT_TERMS_DAYS = 30
+
+LATE_ENTRY = 0.25  # share of receipts entered late
+LATE_ENTRY_DAYS = (2, 8)
+HELD = 0.15  # share of honest invoices that look like duplicates
+HELD_DAYS = (3, 9)
+SPARE = 1.25  # approvers can handle this much more work than they have without any rule
 
 CATEGORIES = ("Raw material", "Packaging", "IT equipment", "Maintenance")
 CHANNELS = ("email", "edi", "portal")
@@ -92,6 +105,7 @@ def simulate(
     period: int = 0,
     background: float = 0.01,
     noise: dict[ProblemKind, float] | None = None,
+    side_effects: bool = False,
 ) -> OCEL:
     """Run one period.
 
@@ -106,13 +120,56 @@ def simulate(
     chances = {kind: background for kind in PROBLEM_KINDS} | (noise or {})
     for supplier in SUPPLIERS:
         log.object(supplier.name, "supplier")
+    run = f"{seed}:{period}"
+    behind = _falling_behind(run, orders, policy) if side_effects else None
     for number in range(1, orders + 1):
-        env.process(_order(env, log, f"{seed}:{period}", period, number, policy, patterns, chances))
+        env.process(_order(env, log, run, period, number, policy, patterns, chances, behind))
     env.run()
     return log.to_ocel()
 
 
-def _order(env, log, run, period, number, policy, patterns, chances):
+def workload(seed: int, policy: Policy, orders: int = 1500, period: int = 0) -> dict[str, int]:
+    """How many orders each approver gets."""
+    run = f"{seed}:{period}"
+    given = Counter(_attributes(run, n, policy)[0]["approver"] for n in range(1, orders + 1))
+    return dict(sorted(given.items()))
+
+
+def _falling_behind(run: str, orders: int, policy: Policy) -> dict[str, float]:
+    """Days of backlog that each approver gathers per day. 0 for everyone who can keep up."""
+    before, now = (
+        Counter(_attributes(run, n, p)[0]["approver"] for n in range(1, orders + 1))
+        for p in (Policy(), policy)
+    )
+    return {who: max(0.0, now[who] / (SPARE * max(before[who], 1)) - 1) for who in now}
+
+
+def _attributes(run: str, number: int, policy: Policy) -> tuple[dict[str, str], float]:
+    """What an order is like, and its amount."""
+
+    def rng(purpose: str) -> random.Random:
+        return random.Random(f"{run}:{number}:{purpose}")
+
+    supplier = rng("supplier").choices(SUPPLIERS, [s.weight for s in SUPPLIERS])[0]
+    off_category = [c for c in CATEGORIES if c != supplier.main_category]
+    amount = round(rng("amount").lognormvariate(8.0, 1.4), 2)
+    band = amount_band(amount)
+    approvers = policy.approvers[band]
+    return {
+        "supplier": supplier.name,
+        "category": supplier.main_category
+        if rng("on_category").random() < 0.8
+        else rng("category").choice(off_category),
+        "amount_band": band,
+        "priority": "rush" if rng("priority").random() < supplier.rush_share else "standard",
+        "channel": rng("channel").choices(CHANNELS, supplier.channel_weights)[0],
+        "approver": approvers[int(rng("approver").random() * len(approvers))],
+    }, amount
+
+
+def _order(env, log, run, period, number, policy, patterns, chances, behind):
+    """`behind` is None when rules have no side effects."""
+
     def rng(purpose: str) -> random.Random:
         return random.Random(f"{run}:{number}:{purpose}")
 
@@ -126,21 +183,8 @@ def _order(env, log, run, period, number, policy, patterns, chances):
     key = f"{period}{number:04d}"
     order_id = f"PO-{key}"
 
-    supplier = rng("supplier").choices(SUPPLIERS, [s.weight for s in SUPPLIERS])[0]
-    off_category = [c for c in CATEGORIES if c != supplier.main_category]
-    amount = round(rng("amount").lognormvariate(8.0, 1.4), 2)
-    band = amount_band(amount)
-    approvers = policy.approvers[band]
-    attrs = {
-        "supplier": supplier.name,
-        "category": supplier.main_category
-        if rng("on_category").random() < 0.8
-        else rng("category").choice(off_category),
-        "amount_band": band,
-        "priority": "rush" if rng("priority").random() < supplier.rush_share else "standard",
-        "channel": rng("channel").choices(CHANNELS, supplier.channel_weights)[0],
-        "approver": approvers[int(rng("approver").random() * len(approvers))],
-    }
+    attrs, amount = _attributes(run, number, policy)
+    band, supplier = attrs["amount_band"], attrs["supplier"]
 
     def pattern_for(kind: ProblemKind) -> Fault | None:
         return next((p for p in patterns if p.kind == kind and p.cause.matches(attrs)), None)
@@ -161,7 +205,8 @@ def _order(env, log, run, period, number, policy, patterns, chances):
         return any(scope.matches(attrs) for scope in scopes)
 
     skips_receipt = happens("paid_before_receipt")
-    must_wait = not skips_receipt or in_scope(policy.goods_receipt_required)
+    needs_receipt = in_scope(policy.goods_receipt_required)
+    must_wait = not skips_receipt or needs_receipt
     slow_approval = happens("late_payment")
     received = env.event()
     note = written_note()
@@ -193,12 +238,21 @@ def _order(env, log, run, period, number, policy, patterns, chances):
             yield env.timeout(days("block", 0.1, 1))
             log.event(now(), "Block Duplicate", links)
             return
+        if behind is not None:
+            if in_scope(policy.duplicate_check) and rng("held").random() < HELD:
+                yield env.timeout(days("held_days", *HELD_DAYS))
+                log.event(now(), "Check Invoice", links)
+            backlog = behind[attrs["approver"]] * min(env.now, PERIOD_DAYS)
+            if backlog:
+                yield env.timeout(backlog)
         yield env.timeout(days(f"approve_invoice:{copy}", 1, 5))
         if slow_approval:
             yield env.timeout(days("slow_approval", 30, 50))
         log.event(now(), "Approve Invoice", links, approver=attrs["approver"])
         if must_wait:
             yield received
+            if behind is not None and needs_receipt and rng("late_entry").random() < LATE_ENTRY:
+                yield env.timeout(days("late_entry_days", *LATE_ENTRY_DAYS))
             yield env.timeout(days(f"pay:{copy}", 1, 6))
         else:
             yield env.timeout(days(f"pay:{copy}", 0.5, 2))
@@ -215,11 +269,11 @@ def _order(env, log, run, period, number, policy, patterns, chances):
         category=attrs["category"],
         priority=attrs["priority"],
     )
-    log.event(now(), "Create Order", {"order": order_id, "supplier": supplier.name})
+    log.event(now(), "Create Order", {"order": order_id, "supplier": supplier})
     yield env.timeout(days("approve_order", 0.1, 1.5))
     log.event(now(), "Approve Order", {"order": order_id})
     yield env.timeout(days("send", 0.05, 0.5))
-    log.event(now(), "Send Order", {"order": order_id, "supplier": supplier.name})
+    log.event(now(), "Send Order", {"order": order_id, "supplier": supplier})
 
     lead = days("lead", 6, 14) if attrs["priority"] == "rush" else days("lead", 10, 24)
     # Billed up front when the receipt step is skipped, otherwise around delivery.
