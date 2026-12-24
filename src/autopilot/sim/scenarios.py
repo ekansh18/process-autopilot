@@ -36,7 +36,7 @@ _DEV = (
     Scenario(
         id="s03",
         seed=103,
-        fault=_fault("late_payment", 0.6, approver="Approver D", amount_band="high"),
+        fault=_fault("late_payment", 0.6, approver="Approver B", amount_band="high"),
     ),
     Scenario(id="s04", seed=104),
     Scenario(
