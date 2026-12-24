@@ -1,0 +1,71 @@
+"""A thin MCP layer over the toolbox."""
+
+from typing import Annotated
+
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import Field
+
+from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
+from autopilot.mcp_server.toolbox import Toolbox
+
+INSTRUCTIONS = """Read-only process mining tools for one purchase-to-pay event log.
+Every answer has an evidence_id. Cite it whenever you use a number from that answer."""
+
+Filter = Annotated[
+    dict[str, str] | None,
+    Field(description=f"Only these orders, e.g. {{'priority': 'rush'}}. Keys: {DIMENSIONS}."),
+]
+
+
+def build_server(toolbox: Toolbox) -> FastMCP:
+    server = FastMCP("process-autopilot", instructions=INSTRUCTIONS)
+    read_only = server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+
+    def ask(question, *args) -> dict:
+        try:
+            return question(*args)
+        except ValueError as error:
+            raise ToolError(str(error)) from error
+
+    @read_only
+    def describe_log() -> dict:
+        """Size of the log, its activities, the dimensions you can filter by, and what each
+        problem means. A good first call."""
+        return ask(toolbox.describe_log)
+
+    @read_only
+    def get_policy() -> dict:
+        """The company rules currently in force. An empty list means the rule is off."""
+        return ask(toolbox.get_policy)
+
+    @read_only
+    def list_deviations(where: Filter = None) -> dict:
+        """How many orders show each problem, the amount affected, and example orders."""
+        return ask(toolbox.list_deviations, where)
+
+    @read_only
+    def compare_groups(
+        problem: Annotated[str, Field(description=f"One of {PROBLEM_KINDS}.")],
+        dimensions: Annotated[
+            list[str], Field(description=f"One or two of {DIMENSIONS}.")
+        ],
+        where: Filter = None,
+    ) -> dict:
+        """Compare how often a problem happens across groups. Use it to find where a problem is
+        concentrated. Lift 3 means three times the average rate. Groups marked small_sample have
+        too few orders to trust."""
+        return ask(toolbox.compare_groups, problem, dimensions, where)
+
+    @read_only
+    def get_process_map(where: Filter = None) -> dict:
+        """Which step directly follows which, how often, and the median days between them."""
+        return ask(toolbox.get_process_map, where)
+
+    @read_only
+    def get_case_timeline(order_id: str) -> dict:
+        """Everything that happened to one order, in time order."""
+        return ask(toolbox.get_case_timeline, order_id)
+
+    return server
