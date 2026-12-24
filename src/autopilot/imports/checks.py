@@ -33,17 +33,20 @@ class StepCheck(_Strict):
 
 
 class OrderCheck(_Strict):
-    """`step` happened although `needs` had not happened before it."""
+    """`step` happened although `needs` had not happened before it. Some steps can be done by one
+    of two people, so `or_needs` can name a second step that is just as good."""
 
     kind: Literal["skipped"]
     step: Step
     needs: Step
+    or_needs: Step | None = None
 
     def title(self) -> str:
-        return f"“{self.step}” without “{self.needs}” before it"
+        other = f" or “{self.or_needs}”" if self.or_needs else ""
+        return f"“{self.step}” without “{self.needs}”{other} before it"
 
     def steps(self) -> tuple[str, ...]:
-        return self.step, self.needs
+        return (self.step, self.needs, *([self.or_needs] if self.or_needs else []))
 
 
 class WaitCheck(_Strict):
@@ -73,7 +76,7 @@ def affected(events: pd.DataFrame, check: Check) -> set[str]:
         if step not in known:
             raise ValueError(f"There is no step called {step!r} in this log.")
     if len(set(check.steps())) < len(check.steps()):
-        raise ValueError("Choose two different steps.")
+        raise ValueError("Choose different steps.")
 
     def of(step: str) -> pd.DataFrame:
         return events[events[ACTIVITY] == step]
@@ -87,7 +90,8 @@ def affected(events: pd.DataFrame, check: Check) -> set[str]:
     position = pd.Series(range(len(events)), index=events.index)
     if isinstance(check, OrderCheck):
         first = position[of(check.step).index].groupby(of(check.step)[CASE]).first()
-        needed = position[of(check.needs).index].groupby(of(check.needs)[CASE]).first()
+        enough = events[events[ACTIVITY].isin(check.steps()[1:])]
+        needed = position[enough.index].groupby(enough[CASE]).first()
         before = needed.reindex(first.index)
         return set(first.index[~(before < first)])
 

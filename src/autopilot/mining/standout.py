@@ -23,12 +23,15 @@ def stands_out(cases: pd.DataFrame, problem: str, words: Vocabulary) -> dict:
     if problem not in words.problems:
         raise ValueError(f"Unknown problem {problem!r}.")
     rest, found, compared = cases, [], 0
-    while len(found) < MAX_FOUND:
+    for _ in range(MAX_FOUND):
         best, count = _most_unusual(rest, problem, words.dimensions)
         compared = compared or count
         if best is None:
             break
-        found.append(group_facts(cases, problem, best, words))
+        facts = group_facts(cases, problem, best, words)
+        # It is shown against all other cases, so it has to be worse than them too.
+        if facts["rate"] >= MIN_LIFT * facts["others_rate"]:
+            found.append(facts)
         rest = rest[~_inside(rest, best)]
     return {
         "problem": problem,

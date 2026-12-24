@@ -46,7 +46,7 @@ export interface ProblemCount {
 /** What a person counts as a problem in their own log. */
 export type Check =
   | { kind: "missing" | "present" | "repeated"; step: string }
-  | { kind: "skipped"; step: string; needs: string }
+  | { kind: "skipped"; step: string; needs: string; or_needs?: string | null }
   | { kind: "slow"; start: string; end: string; days: number };
 
 export interface LogEntry {

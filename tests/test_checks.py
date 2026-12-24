@@ -37,6 +37,7 @@ def events():
         ({"kind": "present", "step": "Approve"}, set(CASES) - {"never approved", "one step"}),
         ({"kind": "repeated", "step": "Pay"}, {"paid again"}),
         ({"kind": "skipped", "step": "Pay", "needs": "Approve"}, {"never approved", "approved after"}),
+        ({"kind": "skipped", "step": "Pay", "needs": "Approve", "or_needs": "Ask"}, set()),
         # From the first Ask to the first Approve after it. Exactly 20 days is not more than 20.
         ({"kind": "slow", "start": "Ask", "end": "Approve", "days": 4.9}, {"approved after", "asked twice"}),
         ({"kind": "slow", "start": "Ask", "end": "Approve", "days": 20}, set()),
@@ -53,6 +54,8 @@ def test_each_kind_of_check(events, check, expected):
     [
         {"kind": "missing", "step": "Fly"},
         {"kind": "skipped", "step": "Pay", "needs": "Pay"},
+        {"kind": "skipped", "step": "Pay", "needs": "Approve", "or_needs": "Approve"},
+        {"kind": "skipped", "step": "Pay", "needs": "Approve", "or_needs": "Fly"},
         {"kind": "slow", "start": "Ask", "end": "Pay", "days": 0},
         {"kind": "slow", "start": "Ask", "end": "Pay", "days": float("inf")},
         {"kind": "sql", "step": "Pay"},

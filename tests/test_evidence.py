@@ -199,3 +199,40 @@ def test_no_single_cause_needs_a_comparison():
 def test_contradictory_findings_are_invalid(changes):
     with pytest.raises(ValidationError):
         finding(**changes)
+
+
+# Names with digits, as in real logs
+
+REAL = EVIDENCE | {
+    "E0": {
+        "evidence_id": "E0", "tool": "describe_log", "args": {},
+        "data": {
+            "dimensions": {"project": ["project 426", "project 42"], "unit": ["unit 65456"],
+                           "year": ["2017", "2018"], "amount": ["up to 293.379"]},
+            "activities": {"Check 2": 10},
+            "problems": {"late": "More than 14 days from “Ask” to “Pay”."},
+        },
+    }
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "Project 426 has 72 violations in 2018, with amounts up to 293.379",
+        "Unit 65456 (112 orders) and 65456 again take more than 14 days",
+        "After Check 2, 64% are late",
+    ],
+)
+def test_names_with_digits_are_not_figures(statement):
+    assert check_finding(finding(statement), REAL) == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "wrong"),
+    [("Project 426 has 73 violations", "73"), ("426 orders are late", "426"),
+     ("It takes 14 orders", "14"), ("Project 427 is late", "427"), ("In 2019 it was worse", "2019")],
+)  # fmt: skip
+def test_other_figures_are_still_refused(statement, wrong):
+    (problem,) = check_finding(finding(statement), REAL)
+    assert problem.startswith(f"{wrong} in")

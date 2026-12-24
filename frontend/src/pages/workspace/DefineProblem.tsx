@@ -68,11 +68,12 @@ function AddCheck({ log, onLog }: { log: Log; onLog: (log: Log) => void }) {
   const [kind, setKind] = useState<Check["kind"]>(kinds[0]![0]);
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
+  const [third, setThird] = useState("");
   const [days, setDays] = useState("10");
   const [count, setCount] = useState<{ orders: number; of: number }>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const check = toCheck(kind, first, second, Number(days));
+  const check = toCheck(kind, first, second, third, Number(days));
   const key = JSON.stringify(check);
 
   useEffect(() => {
@@ -96,16 +97,17 @@ function AddCheck({ log, onLog }: { log: Log; onLog: (log: Log) => void }) {
       onLog((await api.addCheck(log.id, check)).log);
       setFirst("");
       setSecond("");
+      setThird("");
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  const step = (label: string, value: string, change: (v: string) => void, other = "") => (
+  const step = (label: string, value: string, change: (v: string) => void, others: string[] = [], empty = "Choose a step") => (
     <select aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
-      <option value="">Choose a step</option>
-      {steps.filter((s) => s !== other).map((s) => <option key={s}>{s}</option>)}
+      <option value="">{empty}</option>
+      {steps.filter((s) => !others.includes(s)).map((s) => <option key={s}>{s}</option>)}
     </select>
   );
 
@@ -122,11 +124,16 @@ function AddCheck({ log, onLog }: { log: Log; onLog: (log: Log) => void }) {
         {kind === "missing" && <>{step("Step", first, setFirst)} never happens</>}
         {kind === "present" && <>{step("Step", first, setFirst)} happens</>}
         {kind === "repeated" && <>{step("Step", first, setFirst)} happens more than once</>}
-        {kind === "skipped" && <>{step("Step", first, setFirst, second)} happens without {step("Step that must come before", second, setSecond, first)} before it</>}
+        {kind === "skipped" && (
+          <>
+            {step("Step", first, setFirst, [second, third])} happens without {step("Step that must come before", second, setSecond, [first, third])}
+            {" or "}{step("Another step that is just as good", third, setThird, [first, second], "(no other step)")} before it
+          </>
+        )}
         {kind === "slow" && (
           <>
             more than <input type="number" aria-label="Days" min="0.1" max="36500" step="any" value={days} onChange={(e) => setDays(e.target.value)} /> days
-            from {step("First step", first, setFirst, second)} to {step("Last step", second, setSecond, first)}
+            from {step("First step", first, setFirst, [second])} to {step("Last step", second, setSecond, [first])}
           </>
         )}
       </p>
@@ -141,9 +148,9 @@ function AddCheck({ log, onLog }: { log: Log; onLog: (log: Log) => void }) {
   );
 }
 
-function toCheck(kind: Check["kind"], first: string, second: string, days: number): Check | undefined {
+function toCheck(kind: Check["kind"], first: string, second: string, third: string, days: number): Check | undefined {
   if (!first) return undefined;
-  if (kind === "skipped") return second ? { kind, step: first, needs: second } : undefined;
+  if (kind === "skipped") return second ? { kind, step: first, needs: second, or_needs: third || null } : undefined;
   if (kind === "slow") return second && days > 0 && days <= 36_500 ? { kind, start: first, end: second, days } : undefined;
   return { kind, step: first };
 }

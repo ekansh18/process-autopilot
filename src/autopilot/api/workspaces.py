@@ -70,7 +70,7 @@ class Workspace:
         }
 
     def _own(self, problem: str) -> dict:
-        return {"title": self.checks[problem].title(), "check": self.checks[problem].model_dump()}
+        return {"title": self.checks[problem].title(), "check": self.checks[problem].model_dump(exclude_none=True)}
 
     # What counts as a problem
 

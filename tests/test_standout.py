@@ -43,6 +43,14 @@ def test_nothing_stands_out_when_nothing_does(in_a, elsewhere):
     assert stands_out(small(in_a, elsewhere), "late", WORDS)["found"] == []
 
 
+def test_a_group_that_is_no_worse_than_the_others_is_not_listed():
+    """Without team A, team B stands out. Among all cases it doesn't, because A is much worse."""
+    rows = [("A", n < 380) for n in range(400)] + [("B", n < 60) for n in range(200)]
+    rows += [("C", n < 20) for n in range(400)]
+    cases = pd.DataFrame(rows, columns=["team", "late"]).assign(site="s")
+    assert [f["group"] for f in stands_out(cases, "late", WORDS)["found"]] == [{"team": "A"}]
+
+
 def test_unknown_names_are_explained():
     with pytest.raises(ValueError, match="Unknown problem"):
         stands_out(small(1, 1), "early", WORDS)

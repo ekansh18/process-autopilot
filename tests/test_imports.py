@@ -56,6 +56,23 @@ def test_zipped_xes(tmp_path):
     assert len(import_log(path, "Claims.XES.GZ").log.cases) == 1200
 
 
+def test_two_zipped_logs_in_one_folder_do_not_mix(tmp_path, monkeypatch):
+    for name, step in (("a", "First"), ("b", "Second")):
+        text = XES.read_text().replace("Register claim", step)
+        (tmp_path / name).write_bytes(gzip.compress(text.encode()))
+    read, started = files._xes, []
+
+    def slow(path):  # the second import starts before the first has read its unpacked file
+        if not started:
+            started.append(path)
+            files._zipped_xes(tmp_path / "b")
+        return read(path)
+
+    monkeypatch.setattr(files, "_xes", slow)
+    assert "First" in set(files._zipped_xes(tmp_path / "a")["concept:name"])
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["a", "b"]
+
+
 @pytest.mark.parametrize("wrap", [lambda rows: rows, lambda rows: {"events": rows}])
 def test_json_list_of_events(tmp_path, wrap):
     rows = pd.read_csv(CSV).head(200).to_dict("records")
@@ -122,6 +139,49 @@ def test_every_attribute_is_used_or_explained(tmp_path):
     assert got.log.words.dimensions == ("site", "amount")
     assert got.log.cases["amount"].nunique() == 3
     assert set(got.not_used) == {"ref", "who", "country"}
+
+
+def two_steps(tmp_path, columns, rows):
+    lines = [f"case,activity,time,{columns}"]
+    for n, (day, values) in enumerate(rows):
+        lines += [f"{n},{step},{day}T0{hour}:00:00Z,{values}" for hour, step in ((1, "A"), (2, "B"))]
+    return table(tmp_path, "\n".join(lines))
+
+
+def test_attributes_that_split_the_cases_the_same_way_are_used_once(tmp_path):
+    rows = [("2026-01-01", f"{n * 7.5},{n * 9.5},{'xy'[n % 2]}") for n in range(90)]
+    got = two_steps(tmp_path, "asked,paid,team", rows)
+    assert got.comparable == ("asked", "team")
+    assert got.not_used == {"paid": "splits the cases the same way as asked"}
+
+
+def test_rare_values_are_put_together(tmp_path):
+    """Budget numbers: a few are used often, hundreds only once. An ID has no frequent value."""
+    rows = [("2026-01-01", f"{['b1', 'b2', f'r{n}'][n % 3]},ID{n}x") for n in range(300)]
+    got = two_steps(tmp_path, "budget,ref", rows)
+    assert got.log.cases["budget"].value_counts().to_dict() == {"b1": 100, "b2": 100, "(rare values)": 100}
+    assert set(got.not_used) == {"ref"}
+
+
+def test_an_attribute_needs_two_groups_that_are_large_enough(tmp_path):
+    """Nearly always empty, or an ID that a few cases share."""
+    rows = [("2026-01-01", f"{'xyz'[n % 3] if n < 9 else ''},{'P1' if n < 25 else 'P2' if n < 45 else f'Q{n}'},{'uv'[n % 2]}")
+            for n in range(300)]  # fmt: skip
+    got = two_steps(tmp_path, "extra,permit,team", rows)
+    assert got.comparable == ("team",)
+    assert "fewer than two" in got.not_used["extra"] and "too many" in got.not_used["permit"]
+
+
+def test_number_bands_have_readable_names(tmp_path):
+    got = two_steps(tmp_path, "amount", [("2026-01-01", str(n)) for n in range(0, 180, 2)])
+    assert set(got.log.cases["amount"]) == {"up to 59.333", "59.333 to 118.667", "over 118.667"}
+
+
+def test_years_can_be_compared_if_the_log_has_several(tmp_path):
+    rows = [(f"{2024 + n % 2}-05-01", "xyz"[n % 3]) for n in range(60)]
+    got = two_steps(tmp_path, "team", rows)
+    assert got.comparable == ("team", "started_year")
+    assert set(got.log.cases["started_year"]) == {"2024", "2025"}
 
 
 @pytest.mark.parametrize("name", ["copy", "model_x", "json", "Größe (cm)", "2nd", "rate", "class"])

@@ -4,6 +4,7 @@ import csv
 import gzip
 import io
 import json
+import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -64,9 +65,10 @@ def _zipped_xes(path: Path) -> pd.DataFrame:
         data = file.read(4 * MAX_BYTES + 1)
     if len(data) > 4 * MAX_BYTES:
         raise CannotRead(f"The unpacked file is larger than {4 * MAX_BYTES // 1024**2} MB.")
-    plain = path.with_name("unpacked.xes")
-    plain.write_bytes(data)
-    return _xes(plain)
+    with tempfile.TemporaryDirectory() as folder:  # its own, so two imports never mix
+        plain = Path(folder) / "unpacked.xes"
+        plain.write_bytes(data)
+        return _xes(plain)
 
 
 def _xml(path: Path) -> OCEL | pd.DataFrame:
