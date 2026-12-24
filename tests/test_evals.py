@@ -120,9 +120,13 @@ def test_stops_cleanly_at_a_limit_and_continues_later(tmp_path, error):
     assert "limit" in stopped or "down" in stopped
     assert [r["scenario"] for r in load(path)] == ["s01"]
     before = path.read_text()
+    steps = tmp_path / "steps" / "r"
     assert go(two, RulesModel(), path) is None
     assert [r["scenario"] for r in load(path)] == ["s01", "s04"]
     assert path.read_text().startswith(before)  # finished work is never redone
+    for scenario in ("s01", "s04"):  # s04 was interrupted, but its steps start fresh
+        numbers = [json.loads(x)["seq"] for x in (steps / f"{scenario}.jsonl").open()]
+        assert numbers == list(range(1, len(numbers) + 1))
 
 
 def test_a_result_records_what_the_table_needs(tmp_path):

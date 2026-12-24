@@ -31,9 +31,8 @@ out, the right conclusion is no_single_cause. If the notes show that the pattern
 nothing else is wrong, the right conclusion is allowed. Answer once by calling submit_finding."""
 
 
-async def with_agents(erp: ErpControl, model: Model) -> Answer:
+async def with_agents(erp: ErpControl, model: Model, log: EventLog) -> Answer:
     """The full loop, up to the point where a person would decide."""
-    log = EventLog("eval")
     state = await Autopilot(erp, model, log).start()
     proposal = state["proposal"]
     return {
@@ -45,7 +44,7 @@ async def with_agents(erp: ErpControl, model: Model) -> Answer:
     }
 
 
-async def with_single_prompt(erp: ErpControl, model: Model) -> Answer:
+async def with_single_prompt(erp: ErpControl, model: Model, log: EventLog) -> Answer:
     """A summary and no tools: how far does the model get on its own? Like the agents, it may
     correct a badly formatted answer once."""
     toolbox = Toolbox(erp.observe(Policy()), Policy())
@@ -60,6 +59,7 @@ async def with_single_prompt(erp: ErpControl, model: Model) -> Answer:
         [SystemMessage(SINGLE_PROMPT), HumanMessage(summary)],
     )
     finding = finding and finding.model_dump(mode="json", exclude_none=True)
+    log.emit("answer", "finding", finding=finding)
     return {
         "finding": finding,
         "change": None,
@@ -69,7 +69,7 @@ async def with_single_prompt(erp: ErpControl, model: Model) -> Answer:
     }
 
 
-SYSTEMS: dict[str, Callable[[ErpControl, Model], Awaitable[Answer]]] = {
+SYSTEMS: dict[str, Callable[[ErpControl, Model, EventLog], Awaitable[Answer]]] = {
     "agents": with_agents,
     "single-prompt": with_single_prompt,
     "rules": with_agents,  # the same loop, driven by fixed rules instead of a language model
@@ -93,9 +93,13 @@ async def run_all(
         async with slots:
             if stopped:
                 return
+            # Every step is kept, to see why an answer was wrong and to replay real runs.
+            steps = path.parent / "steps" / path.stem / f"{scenario.id}.jsonl"
+            steps.unlink(missing_ok=True)  # left over from an interrupted attempt
+            log = EventLog(f"{scenario.id}-{system}", steps)
             began = time.monotonic()
             try:
-                answer = await SYSTEMS[system](ErpControl(scenario), model)
+                answer = await SYSTEMS[system](ErpControl(scenario), model, log)
             except ModelUnavailable as error:  # includes the daily limit
                 stopped.append(str(error))
                 return
