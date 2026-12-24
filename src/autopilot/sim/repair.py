@@ -48,7 +48,8 @@ def check_rules(rules: Sequence[PolicyChange], known: dict[str, list[str]]) -> R
         else r
         for r in rules
     ]
-    return tuple(sorted({r.model_dump_json(): r for r in tidy}.values(), key=lambda r: r.model_dump_json()))
+    different = {r.model_dump_json(): r for r in tidy}
+    return tuple(different[text] for text in sorted(different))
 
 
 def rules_id(rules: Rules) -> str:
@@ -70,7 +71,7 @@ class Company:
     def __init__(self, scenario: Scenario):
         self._scenario = scenario
         # The same rules and period always give the same log, so remembering it is safe.
-        self._simulate = lru_cache(maxsize=16)(self._simulate_uncached)
+        self._simulate = lru_cache(maxsize=32)(self._simulate_uncached)
 
     def _simulate_uncached(self, policy_json: str, period: int) -> tuple[pd.DataFrame, frozenset]:
         policy = Policy.model_validate_json(policy_json)
@@ -87,10 +88,17 @@ class Company:
     def _cases(self, rules: Rules, period: int) -> tuple[pd.DataFrame, frozenset]:
         return self._simulate(with_rules(rules).model_dump_json(), period)
 
-    def test(self, rules: Rules, period: int = 0) -> dict:
-        """The same six months with and without the rules. Nothing is applied."""
+    def compare(
+        self, rules: Rules, period: int = 0
+    ) -> tuple[pd.DataFrame, pd.DataFrame, frozenset]:
+        """The cases without the rules, with them, and the orders whose invoice was held."""
         before, _ = self._cases((), period)
         after, held = self._cases(rules, period)
+        return before, after, held
+
+    def test(self, rules: Rules, period: int = 0) -> dict:
+        """The same six months with and without the rules. Nothing is applied."""
+        before, after, held = self.compare(rules, period)
         fine = ~before[list(PROBLEM_KINDS)].any(axis="columns")
         later = after["days_to_pay"] - before["days_to_pay"] > SLOWED
         work = [
