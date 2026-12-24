@@ -1,8 +1,13 @@
-import type { Group, ProblemCount, ProcessMap, RunEvent, Status, Truth } from "./types.ts";
+import type {
+  CasePage, Check, Comparison, Group, GroupFacts, Log, LogEntry, ProcessMap, RunEvent, Standout, Status, StepPage,
+  Timeline, Truth,
+} from "./types.ts";
 
 export interface ServerStatus {
   ai: boolean;
   model: string | null;
+  /** The address data is sent to, for example chat.kiconnect.nrw. */
+  service: string | null;
   reason: string | null;
 }
 
@@ -10,28 +15,10 @@ export interface RunSummary {
   id: string;
   source: string;
   engine: "ai" | "rules";
+  problem: string | null;
   status: Status;
   outcome: string | null;
   started: string | null;
-}
-
-export interface ImportedLog {
-  id: string;
-  name: string;
-  description: {
-    orders: number;
-    events: number;
-    first_event: string;
-    last_event: string;
-    dimensions: Record<string, string[]>;
-    model?: { cases_that_follow_it: number; steps_only_in_the_log: string[]; steps_only_in_the_model: string[] };
-  };
-  problems: ProblemCount[];
-  process_map: ProcessMap;
-  warnings: string[];
-  not_used: Group;
-  object_types: string[];
-  can_investigate: boolean;
 }
 
 /** `columns` is set when a person has to say which column is which. */
@@ -48,12 +35,14 @@ export class ApiError extends Error {
   }
 }
 
+const NO_ANSWER = "The server does not answer. Is it still running?";
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, init);
   } catch {
-    throw new ApiError(0, { detail: "The server does not answer. Is it still running?" });
+    throw new ApiError(0, { detail: NO_ANSWER });
   }
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
@@ -61,23 +50,59 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
-const post = (body: object): RequestInit => ({
-  method: "POST",
+const post = (body: object, method = "POST"): RequestInit => ({
+  method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
 
+/** Where a log lives on the server, with the question asked about it. */
+export function logPath(id: string, what = "", ask: { where?: Group } & Record<string, unknown> = {}): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(ask)) {
+    if (value === undefined) continue;
+    params.set(name, typeof value === "object" ? JSON.stringify(value) : String(value));
+  }
+  const query = params.toString();
+  return `/logs/${encodeURIComponent(id)}${what && `/${what}`}${query && `?${query}`}`;
+}
+
+/** For links that download a file. */
+export const fileAddress = (id: string, what: string, ask = {}) => `/api${logPath(id, what, ask)}`;
+
 export const api = {
   status: () => call<ServerStatus>("/status"),
-  scenarios: () => call<{ id: string; level: string }[]>("/scenarios"),
-  answer: (id: string) => call<Truth>(`/scenarios/${id}/answer`),
+  answer: (id: string) => call<Truth>(`/scenarios/${encodeURIComponent(id)}/answer`),
   runs: () => call<RunSummary[]>("/runs"),
-  start: (source: string, engine: "ai" | "rules") => call<RunSummary>("/runs", post({ source, engine })),
+  start: (source: string, engine: "ai" | "rules", problem?: string) =>
+    call<RunSummary>("/runs", post({ source, engine, problem })),
   decide: (id: string, change_id: string, approved: boolean, comment: string) =>
     call<RunSummary>(`/runs/${id}/decision`, post({ change_id, approved, comment })),
-  logs: () => call<ImportedLog[]>("/logs"),
-  upload: (form: FormData) => call<ImportedLog>("/logs", { method: "POST", body: form }),
-  forget: (id: string) => call<void>(`/logs/${id}`, { method: "DELETE" }),
+
+  logs: () => call<LogEntry[]>("/logs"),
+  upload: (form: FormData) => call<Log>("/logs", { method: "POST", body: form }),
+  forget: (id: string) => call<void>(logPath(id), { method: "DELETE" }),
+  log: (id: string) => call<Log>(logPath(id)),
+  compareBy: (id: string, compare_by: string[]) => call<Log>(logPath(id, "attributes"), post({ compare_by }, "PUT")),
+  preview: (id: string, check: Check) =>
+    call<{ title: string; orders: number; of: number }>(logPath(id, "checks/preview"), post({ check })),
+  addCheck: (id: string, check: Check) => call<{ problem: string; log: Log }>(logPath(id, "checks"), post({ check })),
+  removeCheck: (id: string, problem: string) =>
+    call<Log>(logPath(id, `checks/${encodeURIComponent(problem)}`), { method: "DELETE" }),
+  cases: (id: string, where: Group, page: number, problem?: string) =>
+    call<CasePage>(logPath(id, "cases", { where, page, problem })),
+  oneCase: (id: string, name: string) => call<Timeline>(logPath(id, "case", { case: name })),
+  steps: (id: string, page: number) => call<StepPage>(logPath(id, "steps", { page })),
+  standout: (id: string, problem: string) => call<Standout>(logPath(id, "standout", { problem })),
+  compare: (id: string, problem: string, by: string, where: Group) =>
+    call<Comparison>(logPath(id, "compare", { problem, by, where })),
+  group: (id: string, problem: string, where: Group) => call<GroupFacts>(logPath(id, "group", { problem, where })),
+  map: (id: string, where: Group) => call<ProcessMap>(logPath(id, "map", { where })),
+  report: async (id: string, problem: string, where: Group) => {
+    const response = await fetch(fileAddress(id, "report.md", { problem, where })).catch(() => undefined);
+    if (response?.ok) return response.text();
+    throw new ApiError(response?.status ?? 0, (await response?.json().catch(() => null)) ?? { detail: NO_ANSWER });
+  },
 };
 
 /** Follows a run. Returns a function that stops following. */

@@ -101,10 +101,11 @@ def create_app(
             found = Settings().status()
         except ValidationError as error:
             reason = "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
-            return {"ai": False, "model": None, "reason": reason}
+            return {"ai": False, "model": None, "service": None, "reason": reason}
         missing = [name for name, value in found.items() if value == "missing"]
         reason = f"Missing in .env: {', '.join(missing)}." if missing else None
-        return {"ai": not missing, "model": found["model"], "reason": reason}
+        service = None if missing else urlsplit(found["address"]).hostname  # who gets the data
+        return {"ai": not missing, "model": found["model"], "service": service, "reason": reason}
 
     @app.get("/api/scenarios")
     async def scenarios() -> list[dict]:

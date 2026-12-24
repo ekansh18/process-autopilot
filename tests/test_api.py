@@ -226,8 +226,12 @@ def test_other_websites_can_not_use_it(client):
 
 def test_status_never_contains_the_key(client, monkeypatch):
     monkeypatch.setenv("AUTOPILOT_API_KEY", "sk-secret-value")
+    monkeypatch.setenv("AUTOPILOT_MODEL", "some-model:free")
+    monkeypatch.setenv("AUTOPILOT_BASE_URL", "https://openrouter.ai/api/v1")
+    assert client.get("/api/status").json()["service"] == "openrouter.ai"
     monkeypatch.setenv("AUTOPILOT_BASE_URL", "https://somewhere.example/v1")
     monkeypatch.setenv("AUTOPILOT_ALLOW_OTHER_SERVICES", "no")
     response = client.get("/api/status")
     assert response.json()["ai"] is False and "ALLOW_OTHER" in response.json()["reason"]
+    assert response.json()["service"] is None
     assert "secret" not in response.text

@@ -1,6 +1,6 @@
 import { Check, X } from "lucide-react";
 import { useState } from "react";
-import { Hero } from "../components/Hero.tsx";
+import { PageTop } from "../components/PageTop.tsx";
 import type { Results as Data } from "../lib/types.ts";
 import { useResults } from "../lib/useResults.ts";
 import { conclusionTitle } from "../lib/words.ts";
@@ -16,10 +16,8 @@ export function Results() {
   if (!data) {
     return (
       <>
-        <Hero title="How often are the agents right?" />
-        <div className="wrap">
+        <PageTop title="How often are the agents right?" />
           {failed ? <p className="card error" role="alert">The results could not be loaded.</p> : <p className="card" aria-busy="true">Loading the results</p>}
-        </div>
       </>
     );
   }
@@ -32,13 +30,12 @@ export function Results() {
 
   return (
     <>
-      <Hero title={`The agents found the right answer in ${count("agents", (s) => s.correct)} of ${scenarios.length} unseen cases`}>
+      <PageTop title={`The agents found the right answer in ${count("agents", (s) => s.correct)} of ${scenarios.length} unseen cases`}>
         <p>
           Every case has a known answer, planted in simulated data. The agents were frozen first, then ran
           once on each case. Naming only the supplier when just its rush orders are affected counts as wrong.
         </p>
-      </Hero>
-      <div className="wrap">
+      </PageTop>
         <Score scenarios={scenarios} />
         <section className="card">
           <h2>Case by case</h2>
@@ -100,7 +97,6 @@ export function Results() {
             </ul>
           </section>
         </div>
-      </div>
     </>
   );
 }

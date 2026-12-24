@@ -77,14 +77,14 @@ export interface Stage {
 
 /** The stops of a run, and the event that completes each of them. */
 const STAGES: [id: StageId, name: string, done: RunEvent["type"]][] = [
-  ["log", "Check the log", "detected"],
-  ["ask", "Investigate", "finding"],
-  ["check", "Check the evidence", "evidence_confirmed"],
-  ["critic", "Critic", "verdict"],
-  ["fix", "Design a fix", "designed"],
-  ["trial", "Try on a copy", "tried"],
+  ["log", "Count problems", "detected"],
+  ["ask", "Look for the cause", "finding"],
+  ["check", "Check the numbers", "evidence_confirmed"],
+  ["critic", "Second check", "verdict"],
+  ["fix", "Suggest a rule", "designed"],
+  ["trial", "Test it", "tried"],
   ["you", "Your decision", "decided"],
-  ["after", "Next period", "verified"],
+  ["after", "Next six months", "verified"],
 ];
 
 function stageAfter(event: RunEvent, finding: Finding | undefined): StageId | undefined {
@@ -167,13 +167,13 @@ export function afterDecision(run: Recording, approved: boolean, comment: string
   };
   if (!approved) {
     const reason =
-      "Nothing was changed. In a live run the agents would now propose a different fix, using your comment.";
+      "Nothing was changed. In a run of your own, the agents would now suggest another rule, using your comment.";
     return [decided, { ...next(), step: "approve", type: "ended", payload: { outcome: "stopped", reason } }];
   }
   return [
     decided,
     { ...next(), step: "apply", type: "applied", payload: { change_id } },
     { ...next(), step: "verify", type: "verified", payload: run.after_approval },
-    { ...next(), step: "verify", type: "ended", payload: { outcome: "applied", reason: "The fix is in force." } },
+    { ...next(), step: "verify", type: "ended", payload: { outcome: "applied", reason: "The rule is in force." } },
   ];
 }

@@ -92,9 +92,9 @@ def affected(events: pd.DataFrame, check: Check) -> set[str]:
         return set(first.index[~(before < first)])
 
     begun = of(check.start).drop_duplicates(CASE)
-    begun = pd.DataFrame({"at": position[begun.index], "from": begun[TIME]}).set_axis(begun[CASE])
+    begun = pd.DataFrame({"begun_at": position[begun.index], "from": begun[TIME]}).set_axis(begun[CASE])
     ends = of(check.end)
-    ends = ends.assign(at=position[ends.index]).join(begun, on=CASE, rsuffix="_begun")
-    reached = ends[ends["at"] > ends["at_begun"]].drop_duplicates(CASE)
+    ends = ends.assign(at=position[ends.index]).join(begun, on=CASE)
+    reached = ends[ends["at"] > ends["begun_at"]].drop_duplicates(CASE)
     waited = reached[TIME] - reached["from"]
     return set(reached.loc[waited > pd.Timedelta(days=check.days), CASE])

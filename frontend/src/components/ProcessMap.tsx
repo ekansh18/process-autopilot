@@ -51,7 +51,7 @@ const HANDLES = [
 const nodeTypes = { box: Box };
 const edgeTypes = { flow: Flow };
 
-export function ProcessMap({ map, problem }: { map: Data; problem?: string }) {
+export function ProcessMap({ map, problem, title = "Process map" }: { map: Data; problem?: string; title?: string }) {
   const [all, setAll] = useState(false);
   const [show, setShow] = useState<"count" | "days">("count");
   const drawn = useMemo(() => layout(map, problem, all), [map, problem, all]);
@@ -71,7 +71,7 @@ export function ProcessMap({ map, problem }: { map: Data; problem?: string }) {
   return (
     <section className="map" aria-labelledby="map-title">
       <header>
-        <h2 id="map-title">Process map</h2>
+        <h3 id="map-title">{title}</h3>
         <div className="row">
           <Toggle
             label="Numbers show"

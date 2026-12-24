@@ -43,6 +43,118 @@ export interface ProblemCount {
   amount?: number;
 }
 
+/** What a person counts as a problem in their own log. */
+export type Check =
+  | { kind: "missing" | "present" | "repeated"; step: string }
+  | { kind: "skipped"; step: string; needs: string }
+  | { kind: "slow"; start: string; end: string; days: number };
+
+export interface LogEntry {
+  id: string;
+  name: string;
+  kind: "upload" | "purchasing" | "claims";
+  cases: number;
+}
+
+/** `title` and `check` are there for the person's own checks only. */
+export interface Problem extends ProblemCount {
+  meaning: string;
+  title?: string;
+  check?: Check;
+}
+
+export interface Log {
+  id: string;
+  name: string;
+  kind: LogEntry["kind"];
+  description: {
+    orders: number;
+    events: number;
+    first_event: string;
+    last_event: string;
+    activities: Record<string, number>;
+    dimensions: Record<string, string[]>;
+    model?: { cases_that_follow_it: number; steps_only_in_the_log: string[]; steps_only_in_the_model: string[] };
+  };
+  problems: Problem[];
+  process_map: ProcessMap;
+  warnings: string[];
+  not_used: Group;
+  object_types: string[];
+  /** Attributes that can be compared. The chosen ones are the keys of `description.dimensions`. */
+  comparable: string[];
+  can_investigate: boolean;
+  can_add_checks: boolean;
+  cases_with_note: number;
+}
+
+interface Page<Row> {
+  total: number;
+  page: number;
+  pages: number;
+  rows: Row[];
+}
+
+export interface CaseRow {
+  case: string;
+  started: string;
+  days: number | null;
+  amount: number | null;
+  attributes: Record<string, string | null>;
+  note: string | null;
+  problems: string[];
+}
+
+export type CasePage = Page<CaseRow>;
+export type StepPage = Page<{ case: string; activity: string; time: string }>;
+
+export interface Timeline {
+  order: string;
+  events: { time: string; activity: string; approver?: string }[];
+  events_not_shown?: number;
+}
+
+/** One group against all other cases. */
+export interface Facts {
+  group: Group;
+  orders: number;
+  violations: number;
+  rate: number;
+  others: number;
+  others_violations: number;
+  others_rate: number;
+  share_of_violations: number;
+  could_be_chance: boolean;
+  small_sample: boolean;
+  fewer_if_like_others: number;
+}
+
+export interface Standout {
+  problem: string;
+  orders: number;
+  violations: number;
+  groups_compared: number;
+  found: Facts[];
+}
+
+export interface GroupFacts extends Facts {
+  notes: { orders: number; orders_with_note: number; notes: { note: string; orders: number }[]; notes_not_shown: number };
+}
+
+export interface Comparison {
+  orders: number;
+  violations: number;
+  rate: number;
+  groups: (Record<string, unknown> & {
+    orders: number;
+    violations: number;
+    rate: number;
+    could_be_chance: boolean;
+    small_sample: boolean;
+  })[];
+  groups_not_shown: number;
+}
+
 interface Payloads {
   detected: { orders: number; problems: ProblemCount[]; process_map: ProcessMap; model: string };
   evidence: Evidence;

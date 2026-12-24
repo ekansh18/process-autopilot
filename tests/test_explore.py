@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from autopilot.agents.llm import ModelUnavailable
 from autopilot.api.app import create_app
 from autopilot.api.report import _safe
-from autopilot.api.workspaces import MAX_CHECKS
+from autopilot.api.workspaces import CLAIMS, CLAIMS_MODEL, MAX_CHECKS
 
 SKIPPED = {"kind": "skipped", "step": "Pay out", "needs": "Assess claim"}
 PLANTED = {"product": "Travel", "channel": "app"}
@@ -159,3 +159,21 @@ def test_other_websites_can_not_read_a_log(client):
 @pytest.mark.parametrize("text", ["=1+1", "+1", "-1", "@A1", "\t=1"])
 def test_a_spreadsheet_never_runs_text_from_a_log(text):
     assert _safe(text) == f"'{text}" and _safe("a=1") == "a=1"
+
+
+def test_from_an_upload_to_a_report(client):
+    """The main path of the page, with a person's own file and model."""
+    with CLAIMS.open("rb") as log, CLAIMS_MODEL.open("rb") as model:
+        files = {"file": ("mine.csv", log), "model": ("mine.bpmn", model)}
+        columns = {"case": "claim", "activity": "step", "time": "finished"}
+        log_id = client.post("/api/logs", files=files, data=columns).json()["id"]
+    mine = f"/api/logs/{log_id}"
+    problem = client.post(f"{mine}/checks", json={"check": SKIPPED}).json()["problem"]
+    found = client.get(f"{mine}/standout", params={"problem": problem}).json()["found"]
+    assert [f["group"] for f in found] == [PLANTED]
+    ask = {"problem": problem, "where": json.dumps(PLANTED)}
+    report = client.get(f"{mine}/report.md", params=ask).text
+    assert "product: Travel, channel: app" in report and "mine.csv" in report
+    assert "made up" not in report  # only the examples are
+    rows = list(csv.DictReader(io.StringIO(client.get(f"{mine}/cases.csv", params=ask).text)))
+    assert len(rows) == found[0]["violations"]
