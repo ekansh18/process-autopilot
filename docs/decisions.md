@@ -39,7 +39,7 @@ Twelve scenarios are only for the published score. Tests check that each has one
 The design named OpenRouter. We use KI:connect, which speaks the same OpenAI-style format, through a small client built on `httpx` (already installed). The key can only be sent to addresses fixed in the code, so a typo in `.env` can't leak it to another service.
 
 ## 13. Why harder scenarios (milestone 4)
-Fixed rules solved every basic scenario, so those alone can't justify a language model. The 15 harder ones (5 practice, 10 held back) test what an analyst does beyond statistics: tell a rule that was broken from an exception that was agreed, not be fooled by excuses or by notes that give orders, and not chase the loudest number. They were committed before any AI had run on them (commit 1df9949). The full list is in `scenarios.md`.
+Fixed rules solved every basic scenario, so those alone can't justify a language model. The 15 harder ones (5 practice, 10 held back) test what an analyst does beyond statistics: tell a rule that was broken from an exception that was agreed, not be fooled by excuses or by notes that give orders, and not chase the loudest number. They were committed before any AI had run on them (commit 026df99). The full list is in `scenarios.md`.
 
 ## 14. The baseline without AI was made stronger, not weaker (milestone 4)
 The rules used to look only at the most frequent problem. They now check all three, because an obvious improvement should go into the baseline before comparing against it. On the practice set they get 8 of 8 basic and 3 of 5 hard. Both misses are agreed patterns, which can only be recognised by reading notes.

@@ -2,7 +2,9 @@
 
 Agents that find, explain and fix problems in a purchase-to-pay process, with a human approving every fix.
 
-**Status:** the simulator, mining tools, agent loop and evaluation work offline. Results with a real language model, the API and the dashboard are still to come.
+The agents read an event log, find a group of orders where something goes wrong, back every number with evidence, and propose one rule change. It is tried on a copy first and applied only after a person approves it.
+
+**Status:** the simulator, mining tools, agent loop and evaluation work from the command line. The API and dashboard are next.
 
 ## Run it
 
@@ -37,14 +39,14 @@ uv run python -m autopilot.evals --system agents             # continues where i
 |---|---|
 | `src/autopilot/sim` | Simulated ERP. Writes an object-centric event log (OCEL 2.0) and can plant a known problem in it |
 | `src/autopilot/mining` | Finds late, duplicate and too-early payments, and compares groups of orders |
-| `src/autopilot/mcp_server` | Six read-only tools over MCP. Every answer has an evidence ID |
+| `src/autopilot/mcp_server` | Read-only tools over MCP. Every answer has an evidence ID |
 | `src/autopilot/agents` | The loop: investigate, check the evidence, critique, design a fix, wait for approval, apply |
 | `src/autopilot/evals` | Scores the agents against known answers and two baselines |
 
 Effects of fixes are simulated, and are a best case: in the simulator, giving someone more work does not slow them down.
 
-All data is simulated. Design notes are in `docs/`.
+All data is made up by the simulator in this repository. See the [design](docs/design.md), the [decision log](docs/decisions.md) and the [test scenarios](docs/scenarios.md).
 
 ## Licence
 
-AGPL-3.0-or-later, because it uses [pm4py](https://github.com/process-intelligence-solutions/pm4py).
+[AGPL-3.0-or-later](LICENSE), because it uses [pm4py](https://github.com/process-intelligence-solutions/pm4py).
