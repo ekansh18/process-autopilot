@@ -2,12 +2,22 @@
 
 import pytest
 
-from autopilot.domain import Scope
+from autopilot.domain import PROBLEM_KINDS, Scope
 from autopilot.mining.cases import build_cases
 from autopilot.sim.erp import simulate
-from autopilot.sim.scenarios import DEV_SCENARIOS
+from autopilot.sim.scenarios import DEV_SCENARIOS, HELD_BACK_SCENARIOS
 
-FAULTY = [s for s in DEV_SCENARIOS.values() if s.fault]
+ALL = [*DEV_SCENARIOS.values(), *HELD_BACK_SCENARIOS.values()]
+FAULTY = [s for s in ALL if s.fault]
+
+
+def test_twelve_held_back_scenarios_share_nothing_with_development():
+    assert len(HELD_BACK_SCENARIOS) == 12
+    kinds = [s.fault.kind if s.fault else None for s in HELD_BACK_SCENARIOS.values()]
+    assert all(kinds.count(kind) == 3 for kind in (*PROBLEM_KINDS, None))
+    assert len({s.seed for s in ALL}) == len(ALL)
+    causes = [(s.fault.kind, s.fault.cause) for s in FAULTY]
+    assert len(set(causes)) == len(causes)
 
 
 @pytest.mark.parametrize("scenario", FAULTY, ids=lambda s: s.id)

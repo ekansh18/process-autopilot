@@ -1,0 +1,163 @@
+import asyncio
+import json
+
+import pytest
+from langchain_core.messages import AIMessage
+
+from autopilot.agents.llm import ModelUnavailable, QuotaReached
+from autopilot.agents.rules import RulesModel
+from autopilot.evals.runner import SYSTEMS, load, run_all
+from autopilot.evals.scoring import score
+from autopilot.evals.table import table
+from autopilot.sim.scenarios import DEV_SCENARIOS
+
+S01, CLEAN = DEV_SCENARIOS["s01"], DEV_SCENARIOS["s04"]
+CAUSE = {"supplier": "Nordwind Metall", "priority": "rush"}
+
+
+def finding(cause=CAUSE, problem="paid_before_receipt"):
+    return {"conclusion": "root_cause", "problem": problem, "cause": cause}
+
+
+def receipt(scope):
+    return {"type": "require_goods_receipt", "scope": scope}
+
+
+NO_CAUSE = {"conclusion": "no_single_cause", "cause": {}}
+
+
+def test_exact_cause_and_matching_fix():
+    result = score(S01, finding(), receipt(CAUSE))
+    assert result == {
+        "correct": True, "right_problem": True, "false_alarm": False,
+        "fix_works": True, "fix_removed": result["fix_removed"],
+    }  # fmt: skip
+    assert result["fix_removed"] >= 0.8
+
+
+@pytest.mark.parametrize(
+    "found, right_problem",
+    [
+        (finding({"supplier": "Nordwind Metall"}), True),
+        (finding({**CAUSE, "channel": "email"}), True),
+        (finding(problem="late_payment"), False),
+        (NO_CAUSE, False),
+        (None, False),
+    ],
+)
+def test_anything_but_the_exact_answer_is_wrong(found, right_problem):
+    result = score(S01, found, None)
+    assert result["correct"] is False
+    assert result["right_problem"] is right_problem
+    assert result["fix_works"] is False
+
+
+def test_clean_scenarios():
+    assert score(CLEAN, NO_CAUSE, None) == {
+        "correct": True, "right_problem": None, "false_alarm": False,
+        "fix_works": None, "fix_removed": None,
+    }  # fmt: skip
+    alarm = score(CLEAN, finding(), receipt(CAUSE))
+    assert (alarm["correct"], alarm["false_alarm"]) == (False, True)
+    assert score(CLEAN, None, None)["correct"] is False
+
+
+def test_fixes_that_miss_the_cause_do_not_work():
+    assert not score(S01, finding(), receipt({"supplier": "Orchard Tools"}))["fix_works"]
+    wrong_kind = {"type": "enable_duplicate_check", "scope": CAUSE}
+    assert not score(S01, finding(), wrong_kind)["fix_works"]
+
+
+def test_a_fix_that_slows_everyone_down_does_not_count(monkeypatch):
+    monkeypatch.setattr("autopilot.evals.scoring.MAX_EXTRA_DAYS", 0.0)
+    result = score(S01, finding(), receipt(CAUSE))
+    assert result["fix_removed"] >= 0.8 and not result["fix_works"]
+
+
+class Limited(RulesModel):
+    """Works for a while, then runs into a limit."""
+
+    def __init__(self, allowed, error=None):
+        self.left, self.error = allowed, error or QuotaReached("limit")
+
+    async def ask(self, *args, **kwargs):
+        if self.left == 0:
+            raise self.error
+        self.left -= 1
+        return await super().ask(*args, **kwargs)
+
+
+def go(scenarios, model, path, system="agents"):
+    return asyncio.run(run_all(scenarios, system, model, path, at_once=1))
+
+
+@pytest.mark.parametrize("error", [QuotaReached("limit"), ModelUnavailable("down")])
+def test_stops_cleanly_at_a_limit_and_continues_later(tmp_path, error):
+    path = tmp_path / "r.jsonl"
+    two = [S01, CLEAN]
+    stopped = go(two, Limited(7, error), path)  # s01 needs 5 requests, s04 needs 4
+    assert "limit" in stopped or "down" in stopped
+    assert [r["scenario"] for r in load(path)] == ["s01"]
+    before = path.read_text()
+    assert go(two, RulesModel(), path) is None
+    assert [r["scenario"] for r in load(path)] == ["s01", "s04"]
+    assert path.read_text().startswith(before)  # finished work is never redone
+
+
+def test_a_result_records_what_the_table_needs(tmp_path):
+    path = tmp_path / "r.jsonl"
+    go([S01], RulesModel(), path)
+    (row,) = load(path)
+    assert row["correct"] and row["fix_works"]
+    assert row["model"] == "rules (no AI)"
+    assert row["requests"] == 5 and row["seconds"] >= 0
+    assert row["outcome"] == "proposed" and row["rejected_claims"] == 0
+
+
+class OneShot:
+    name = "one-shot"
+
+    def __init__(self, args):
+        self.args, self.asked = args, []
+
+    async def ask(self, messages, tools, must_use=None):
+        self.asked.append((messages, tools, must_use))
+        call = {"name": "submit_finding", "args": self.args, "id": "1"}
+        return AIMessage("", tool_calls=[call])
+
+
+def test_single_prompt_baseline_gets_one_request_and_no_tools(tmp_path):
+    full = finding() | {
+        "summary": "x", "claims": [{"statement": "x", "evidence_id": "E1"}],
+    }  # fmt: skip
+    model = OneShot(full)
+    go([S01], model, tmp_path / "a.jsonl", system="single-prompt")
+    (row,) = load(tmp_path / "a.jsonl")
+    assert row["correct"] and row["requests"] == 1 and row["fix_works"] is None
+    ((messages, tools, must_use),) = model.asked
+    assert [t["function"]["name"] for t in tools] == ["submit_finding"] and must_use
+    text = messages[-1].content
+    for expected in ("Nordwind Metall", "late_payment", "duplicate_payment", "approver"):
+        assert expected in text
+
+    go([S01], OneShot({"nonsense": 1}), tmp_path / "b.jsonl", system="single-prompt")
+    (row,) = load(tmp_path / "b.jsonl")
+    assert row["correct"] is False and row["outcome"] == "inconclusive"
+
+
+def test_table_counts_and_shows_unfinished_runs():
+    def row(scenario, correct, clean=False, **extra):
+        return {
+            "scenario": scenario, "correct": correct, "false_alarm": clean and not correct,
+            "right_problem": None if clean else correct, "fix_works": None if clean else correct,
+            "requests": 5, "seconds": 2.0, "rejected_claims": 0, **extra,
+        }  # fmt: skip
+
+    text = table({"agents": [row("a", True), row("b", False), row("c", True, clean=True)]}, 4)
+    assert "| agents | 2 of 3 | 1 of 2 | 1 of 2 | 0 of 1 | 5.0 |" in text
+    assert "3 of 4 scenarios finished" in text
+
+
+def test_systems():
+    assert set(SYSTEMS) == {"agents", "single-prompt", "rules"}
+    assert json.dumps(sorted(SYSTEMS))

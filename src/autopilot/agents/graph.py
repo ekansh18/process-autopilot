@@ -172,7 +172,7 @@ class Autopilot:
         async with Client(build_server(toolbox)) as client:
             tools = [_mcp_tool(t) for t in await client.list_tools()]
             names = {t["function"]["name"] for t in tools}
-            tools.append(_submit_tool("submit_finding", Finding))
+            tools.append(submit_tool("submit_finding", Finding))
             for turn in range(turns):
                 last = turn == turns - 1
                 reply = await self._model.ask(
@@ -282,7 +282,7 @@ class Autopilot:
                 prompts.tag("their_comment", state["comment"] or "(none)"),
             ]
         messages = [SystemMessage(prompts.DESIGNER), HumanMessage("\n".join(parts))]
-        tools = [_submit_tool(name, _with_rationale(kind)) for name, kind in CHANGE_TOOLS.items()]
+        tools = [submit_tool(name, _with_rationale(kind)) for name, kind in CHANGE_TOOLS.items()]
         update: State = {"designs": state["designs"] + 1, "llm_calls": state["llm_calls"]}
         for _ in range(2):  # one correction
             reply = await self._model.ask(messages, tools, must_use="any")
@@ -339,7 +339,7 @@ class Autopilot:
         self, name: str, schema: type[T], messages: list[AnyMessage]
     ) -> tuple[T | None, int]:
         """Ask for one structured answer, with one correction if it is invalid."""
-        tools = [_submit_tool(name, schema)]
+        tools = [submit_tool(name, schema)]
         for attempt in (1, 2):
             reply = await self._model.ask(messages, tools, must_use=name)
             error = f"Error: call {name}."
@@ -395,7 +395,7 @@ def _mcp_tool(tool) -> dict:
     }
 
 
-def _submit_tool(name: str, schema: type[BaseModel]) -> dict:
+def submit_tool(name: str, schema: type[BaseModel]) -> dict:
     tool = convert_to_openai_tool(schema)
     tool["function"]["name"] = name
     return tool

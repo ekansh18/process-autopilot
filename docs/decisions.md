@@ -19,3 +19,18 @@ In a clean log, a 2-of-20 group shows a 10% rate against an average of 1%. Group
 
 ## 6. A planted cause must have one right answer (milestone 2)
 Scenario s03 first blamed "Approver D on high-value orders", but D only handles high-value orders, so "Approver D" alone was equally right. A test now checks that every part of a cause is needed.
+
+## 7. Two locks on every fix (milestone 3)
+The agent loop pauses for a person, and the ERP separately refuses any change without an approval carrying that change's exact fingerprint. A bug in the loop alone can't get a fix applied.
+
+## 8. Claims are checked by code first, then by a critic (milestone 3)
+Code checks that every number an agent states appears in the answer it cites, and that a comparison shows exactly the group it blames. This proves a number exists in that answer, not that it describes the right group, so a second agent reviews the meaning.
+
+## 9. A lasting disagreement goes to the person (milestone 3)
+The critic can send a finding back once. If it still disagrees, the run continues and the person sees the objection next to the proposal, instead of two agents arguing on a limited daily quota.
+
+## 10. A baseline without AI (milestone 4)
+Fixed rules that compare every pair of dimensions and pick the most unusual group get 8 of 8 development scenarios right. So on these scenarios a language model can match simple rules at finding the cause, but not beat them. We report this baseline next to the agents, and do not adjust scenarios to make the AI look better.
+
+## 11. Held-back scenarios (milestone 4)
+Twelve scenarios are only for the published score. Tests check that each has one right answer, but no system has been run on them. Once agents have run on them, prompts and limits stay as they are.
