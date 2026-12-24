@@ -243,7 +243,8 @@ class Autopilot:
             e for e in state["evidence"].values() if e["tool"] in ("list_deviations", "read_notes")
         ]
         shown = [e for e in state["evidence"].values() if e["evidence_id"] in cited or e in overview]
-        verdict, calls = await self._hand_over(
+        verdict, calls = await hand_over(
+            self._model,
             "submit_verdict",
             Verdict,
             [
@@ -337,24 +338,26 @@ class Autopilot:
 
     # Helpers
 
-    async def _hand_over[T: BaseModel](
-        self, name: str, schema: type[T], messages: list[AnyMessage]
-    ) -> tuple[T | None, int]:
-        """Ask for one structured answer, with one correction if it is invalid."""
-        tools = [submit_tool(name, schema)]
-        for attempt in (1, 2):
-            reply = await self._model.ask(messages, tools, must_use=name)
-            error = f"Error: call {name}."
-            for call in reply.tool_calls:
-                value, error = _parse(schema, call["args"])
-                if value is not None:
-                    return value, attempt
-            messages = [*messages, reply, *_reply_to_all(reply, error)]
-        return None, 2
-
     def _end(self, step: str, outcome: str, reason: str) -> State:
         self._log.emit(step, "ended", outcome=outcome, reason=reason)
         return {"outcome": outcome}
+
+
+async def hand_over[T: BaseModel](
+    model: Model, name: str, schema: type[T], messages: list[AnyMessage]
+) -> tuple[T | None, int]:
+    """Ask for one structured answer, with one correction if it is invalid. Also returns the
+    number of requests used."""
+    tools = [submit_tool(name, schema)]
+    for attempt in (1, 2):
+        reply = await model.ask(messages, tools, must_use=name)
+        error = f"Error: call {name}."
+        for call in reply.tool_calls:
+            value, error = _parse(schema, call["args"])
+            if value is not None:
+                return value, attempt
+        messages = [*messages, reply, *_reply_to_all(reply, error)]
+    return None, 2
 
 
 def _unless_ended(following: str):

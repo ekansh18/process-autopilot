@@ -147,7 +147,7 @@ class OneShot:
         return AIMessage("", tool_calls=[call])
 
 
-def test_single_prompt_baseline_gets_one_request_and_no_tools(tmp_path):
+def test_single_prompt_baseline_gets_no_tools_and_one_correction(tmp_path):
     full = finding() | {
         "summary": "x", "claims": [{"statement": "x", "evidence_id": "E1"}],
     }  # fmt: skip
@@ -164,6 +164,7 @@ def test_single_prompt_baseline_gets_one_request_and_no_tools(tmp_path):
     go([S01], OneShot({"nonsense": 1}), tmp_path / "b.jsonl", system="single-prompt")
     (row,) = load(tmp_path / "b.jsonl")
     assert row["correct"] is False and row["outcome"] == "inconclusive"
+    assert row["requests"] == 2
 
 
 def test_table_counts_and_shows_unfinished_runs():

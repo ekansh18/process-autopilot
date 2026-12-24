@@ -7,11 +7,10 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from pydantic import ValidationError
 
 from autopilot.agents import prompts
 from autopilot.agents.events import EventLog
-from autopilot.agents.graph import Autopilot, submit_tool
+from autopilot.agents.graph import Autopilot, hand_over
 from autopilot.agents.llm import Model, ModelUnavailable
 from autopilot.agents.schemas import Finding
 from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
@@ -47,27 +46,25 @@ async def with_agents(erp: ErpControl, model: Model) -> Answer:
 
 
 async def with_single_prompt(erp: ErpControl, model: Model) -> Answer:
-    """One request with a summary and no tools: how far does the model get on its own?"""
+    """A summary and no tools: how far does the model get on its own? Like the agents, it may
+    correct a badly formatted answer once."""
     toolbox = Toolbox(erp.observe(Policy()), Policy())
     answers = [toolbox.describe_log(), toolbox.list_deviations(), toolbox.get_policy()]
     answers += [toolbox.compare_groups(p, [d]) for p in PROBLEM_KINDS for d in DIMENSIONS]
     answers += [toolbox.read_notes(p) for p in PROBLEM_KINDS]
     summary = "\n".join(prompts.tag("answer", a) for a in answers)
-    reply = await model.ask(
+    finding, requests = await hand_over(
+        model,
+        "submit_finding",
+        Finding,
         [SystemMessage(SINGLE_PROMPT), HumanMessage(summary)],
-        [submit_tool("submit_finding", Finding)],
-        must_use="submit_finding",
     )
-    try:
-        finding = Finding.model_validate(reply.tool_calls[0]["args"])
-        finding = finding.model_dump(mode="json", exclude_none=True)
-    except (IndexError, ValidationError):
-        finding = None
+    finding = finding and finding.model_dump(mode="json", exclude_none=True)
     return {
         "finding": finding,
         "change": None,
         "outcome": "answered" if finding else "inconclusive",
-        "requests": 1,
+        "requests": requests,
         "rejected_claims": 0,
     }
 
