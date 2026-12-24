@@ -94,6 +94,15 @@ def test_changing_a_result_does_not_change_stored_evidence(toolbox):
     assert json.dumps(toolbox.evidence["E1"]) == original
 
 
+def test_a_continued_run_keeps_its_evidence_ids(ocel, toolbox):
+    toolbox.describe_log()
+    toolbox.get_policy()
+    later = Toolbox(ocel, Policy(), evidence=toolbox.evidence)
+    assert later.get_policy()["evidence_id"] == "E2"
+    assert later.list_deviations()["evidence_id"] == "E3"
+    assert "E3" not in toolbox.evidence
+
+
 @pytest.mark.parametrize(
     "name, args, hint",
     [

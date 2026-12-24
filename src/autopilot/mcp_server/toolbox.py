@@ -11,14 +11,14 @@ from autopilot.sim.policy import Policy
 
 
 class Toolbox:
-    """One log, one policy, one evidence store. Create a new one for each run."""
+    """One log, one policy, one evidence store. Pass earlier evidence to continue a run."""
 
-    def __init__(self, ocel: OCEL, policy: Policy):
+    def __init__(self, ocel: OCEL, policy: Policy, evidence: dict[str, dict] | None = None):
         self._ocel = ocel
         self._policy = policy
         self._cases = build_cases(ocel)
-        self._ids: dict[str, str] = {}
-        self.evidence: dict[str, dict] = {}
+        self.evidence: dict[str, dict] = copy.deepcopy(evidence or {})
+        self._ids = {_key(e["tool"], e["args"]): i for i, e in self.evidence.items()}
 
     def describe_log(self) -> dict:
         return self._answer(
@@ -61,7 +61,7 @@ class Toolbox:
         )
 
     def _answer(self, tool: str, args: dict, compute) -> dict:
-        key = json.dumps([tool, args], sort_keys=True)
+        key = _key(tool, args)
         if key not in self._ids:
             data = compute()  # raises on bad input, before an ID is used up
             evidence_id = f"E{len(self.evidence) + 1}"
@@ -73,3 +73,7 @@ class Toolbox:
                 "data": data,
             }
         return copy.deepcopy(self.evidence[self._ids[key]])
+
+
+def _key(tool: str, args: dict) -> str:
+    return json.dumps([tool, args], sort_keys=True)
