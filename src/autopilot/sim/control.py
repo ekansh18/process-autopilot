@@ -5,6 +5,7 @@ policy, so an interrupted run can continue after a restart.
 """
 
 import hashlib
+from functools import lru_cache
 
 import pandas as pd
 from pm4py.objects.ocel.obj import OCEL
@@ -45,13 +46,20 @@ def measure(cases: pd.DataFrame) -> dict:
 class ErpControl:
     def __init__(self, scenario: Scenario):
         self._scenario = scenario
+        # The same policy and period always give the same log, so remembering it is safe.
+        self._simulate = lru_cache(maxsize=8)(self._simulate_uncached)
+
+    def _simulate_uncached(self, policy_json: str, period: int) -> tuple[OCEL, dict]:
+        s = self._scenario
+        policy = Policy.model_validate_json(policy_json)
+        ocel = simulate(s.seed, policy, s.fault, period=period, background=s.background)
+        return ocel, measure(build_cases(ocel))
 
     def observe(self, policy: Policy, period: int = 0) -> OCEL:
-        s = self._scenario
-        return simulate(s.seed, policy, s.fault, period=period, background=s.background)
+        return self._simulate(policy.model_dump_json(), period)[0]
 
     def measure(self, policy: Policy, period: int = 0) -> dict:
-        return measure(build_cases(self.observe(policy, period)))
+        return dict(self._simulate(policy.model_dump_json(), period)[1])
 
     def trial(self, policy: Policy, change: PolicyChange, period: int = 0) -> dict:
         """The same period with and without the change. Nothing is applied."""
