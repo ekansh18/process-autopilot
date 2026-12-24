@@ -46,6 +46,13 @@ class Toolbox:
             lambda: analysis.compare_groups(self._cases, problem, dimensions, where),
         )
 
+    def narrow_down(self, problem: str, where: dict[str, str]) -> dict:
+        return self._answer(
+            "narrow_down",
+            {"problem": problem, "where": where},
+            lambda: analysis.narrow_down(self._cases, problem, where),
+        )
+
     def read_notes(self, problem: str, where: dict[str, str] | None = None) -> dict:
         return self._answer(
             "read_notes",

@@ -19,11 +19,13 @@ EVIDENCE = {
             "violations": 80,
             "groups": [
                 {"approver": "Approver B", "amount_band": "high", "orders": 112, "violations": 72,
-                 "rate": 0.6429, "lift": 12.05, "small_sample": False},
+                 "rate": 0.6429, "lift": 12.05, "small_sample": False, "could_be_chance": False},
                 {"approver": "Approver D", "amount_band": "high", "orders": 5, "violations": 4,
-                 "rate": 0.8, "lift": 15.0, "small_sample": True},
+                 "rate": 0.8, "lift": 15.0, "small_sample": True, "could_be_chance": False},
+                {"approver": "Approver C", "amount_band": "mid", "orders": 124, "violations": 6,
+                 "rate": 0.0484, "lift": 2.07, "small_sample": False, "could_be_chance": True},
                 {"approver": "Approver A", "amount_band": "low", "orders": 90, "violations": 0,
-                 "rate": 0.0, "lift": 0.0, "small_sample": False},
+                 "rate": 0.0, "lift": 0.0, "small_sample": False, "could_be_chance": False},
             ],
         },
     },
@@ -33,7 +35,7 @@ EVIDENCE = {
         "args": {"problem": "late_payment", "dimensions": ["approver"],
                  "where": {"amount_band": "high"}},
         "data": {"groups": [{"approver": "Approver B", "orders": 112, "violations": 72,
-                             "rate": 0.6429, "lift": 3.0, "small_sample": False}]},
+                             "rate": 0.6429, "lift": 3.0, "small_sample": False, "could_be_chance": False}]},
     },
 }  # fmt: skip
 CAUSE = {"approver": "Approver B", "amount_band": "high"}
@@ -48,7 +50,15 @@ def notes(evidence_id, where, texts=("Later date confirmed, 45 days.",)):
     }  # fmt: skip
 
 
+def narrowed(evidence_id, where):
+    return {
+        "evidence_id": evidence_id, "tool": "narrow_down",
+        "args": {"problem": "late_payment", "where": where}, "data": {"within_group": {}},
+    }  # fmt: skip
+
+
 EVIDENCE["E4"] = notes("E4", CAUSE)
+EVIDENCE["E6"] = narrowed("E6", CAUSE)
 
 
 def finding(statement="64% of these orders are late", evidence="E2", **changes):
@@ -58,7 +68,7 @@ def finding(statement="64% of these orders are late", evidence="E2", **changes):
             "problem": "late_payment",
             "cause": CAUSE,
             "summary": "Approver B is slow on high-value orders.",
-            "claims": [{"statement": statement, "evidence_id": evidence}],
+            "claims": [{"statement": statement, "evidence_ids": [evidence]}],
             **changes,
         }
     )
@@ -111,6 +121,7 @@ def test_cause_can_be_supported_through_a_filter():
         {"approver": "Approver B"},  # never compared on its own
         {"approver": "Approver D", "amount_band": "high"},  # too few orders
         {"approver": "Approver A", "amount_band": "low"},  # nothing went wrong there
+        {"approver": "Approver C", "amount_band": "mid"},  # luck explains it
     ],
 )
 def test_cause_needs_a_matching_group_in_cited_evidence(cause):
@@ -130,9 +141,29 @@ def test_the_notes_of_exactly_that_group_must_have_been_read():
     assert any("read_notes" in p for p in check_finding(finding(), elsewhere))
 
 
+def test_narrower_groups_must_have_been_looked_for():
+    unchecked = {k: v for k, v in EVIDENCE.items() if k != "E6"}
+    assert any("narrow_down" in p for p in check_finding(finding(), unchecked))
+    elsewhere = unchecked | {"E7": narrowed("E7", {"approver": "Approver B"})}
+    assert any("narrow_down" in p for p in check_finding(finding(), elsewhere))
+
+
+def test_a_claim_may_cite_several_answers():
+    both = finding("72 of 112 orders, out of 1,500")
+    both.claims[0].evidence_ids = ["E2", "E1"]
+    assert check_finding(both, EVIDENCE) == []
+
+
+def test_a_wrong_citation_is_told_where_the_number_is():
+    (problem,) = check_finding(finding("1,500 orders"), EVIDENCE)
+    assert "E1" in problem
+    (problem,) = check_finding(finding("99,999 orders"), EVIDENCE)
+    assert "nowhere" in problem
+
+
 def allowed(*claims):
     return finding(conclusion="allowed", claims=[
-        {"statement": s, "evidence_id": e} for s, e in claims])  # fmt: skip
+        {"statement": s, "evidence_ids": [e]} for s, e in claims])  # fmt: skip
 
 
 def test_allowed_must_cite_the_notes():

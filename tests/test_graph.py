@@ -16,9 +16,10 @@ from autopilot.sim.scenarios import DEV_SCENARIOS
 
 PAIR = {"problem": "paid_before_receipt", "dimensions": ["supplier", "priority"]}
 CAUSE = {"supplier": "Nordwind Metall", "priority": "rush"}
-LOOK = [  # E4 and E5
+LOOK = [  # E4, E5 and E6
     ("compare_groups", PAIR),
     ("read_notes", {"problem": "paid_before_receipt", "where": CAUSE}),
+    ("narrow_down", {"problem": "paid_before_receipt", "where": CAUSE}),
 ]
 FIX = ("require_goods_receipt", {"scope": CAUSE, "rationale": "Wait for the goods."})
 AGREE = ("submit_verdict", {"agrees": True, "reason": "Clear."})
@@ -33,7 +34,7 @@ def finding(statement="This group stands out", evidence="E4", **changes):
             "problem": "paid_before_receipt",
             "cause": CAUSE,
             "summary": "Rush orders from one supplier are paid too early.",
-            "claims": [{"statement": statement, "evidence_id": evidence}],
+            "claims": [{"statement": statement, "evidence_ids": [evidence]}],
             **changes,
         },
     )
@@ -196,7 +197,7 @@ def test_no_single_cause_ends_without_a_fix(erp):
 
 def test_an_allowed_pattern_ends_without_a_fix(erp):
     allowed = finding(conclusion="allowed")
-    allowed[1]["claims"].append({"statement": "It was agreed", "evidence_id": "E5"})
+    allowed[1]["claims"].append({"statement": "It was agreed", "evidence_ids": ["E5"]})
     model = Script(LOOK, allowed, AGREE)
     done, events = play(erp, model)
     assert done["outcome"] == "allowed"
@@ -208,7 +209,7 @@ def test_the_critic_sees_the_notes_even_if_they_were_not_cited(erp):
     model = Script(LOOK, finding(), AGREE, FIX)
     play(erp, model)
     cited = model.asked[2][0][-1].content.split("<all_questions_asked>")[0]
-    assert '"read_notes"' in cited
+    assert '"read_notes"' in cited and '"narrow_down"' in cited
 
 
 def test_mistakes_in_tool_use_are_explained_to_the_model(erp):

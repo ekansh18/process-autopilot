@@ -37,7 +37,7 @@ def describe(event: RunEvent) -> str:
             return f"{p['evidence_id']}: {p['tool']} {json.dumps(p['args'])}"
         case "finding":
             f = p["finding"]
-            facts = "".join(f"\n      - {c['statement']} ({c['evidence_id']})" for c in f["claims"])
+            facts = "".join(f"\n      - {c['statement']} ({', '.join(c['evidence_ids'])})" for c in f["claims"])
             return f"{f['conclusion']} {f.get('problem', '')} {f['cause']}\n    {f['summary']}{facts}"
         case "evidence_rejected":
             return "rejected: " + " | ".join(p["problems"])

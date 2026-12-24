@@ -153,7 +153,7 @@ class OneShot:
 
 def test_single_prompt_baseline_gets_no_tools_and_one_correction(tmp_path):
     full = finding() | {
-        "summary": "x", "claims": [{"statement": "x", "evidence_id": "E1"}],
+        "summary": "x", "claims": [{"statement": "x", "evidence_ids": ["E1"]}],
     }  # fmt: skip
     model = OneShot(full)
     go([S01], model, tmp_path / "a.jsonl", system="single-prompt")

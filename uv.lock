@@ -71,6 +71,7 @@ dependencies = [
     { name = "pandas" },
     { name = "pm4py" },
     { name = "pydantic-settings" },
+    { name = "scipy" },
     { name = "simpy" },
 ]
 
@@ -88,6 +89,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.1.2" },
     { name = "pm4py", specifier = ">=2.7.23.18" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
+    { name = "scipy", specifier = ">=1.18.1" },
     { name = "simpy", specifier = ">=4.1.2" },
 ]
 

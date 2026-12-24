@@ -5,10 +5,12 @@ from collections.abc import Mapping, Sequence
 import pandas as pd
 import pm4py
 from pm4py.objects.ocel.obj import OCEL
+from scipy.stats import binom
 
 from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
 
 MIN_GROUP = 20  # below this, a high rate is likely to be chance
+LUCK = 0.001  # strict, because an investigation looks at many groups
 MAX_GROUPS = 12
 MAX_FLOWS = 20
 MAX_NOTES = 12
@@ -67,7 +69,10 @@ def list_deviations(cases: pd.DataFrame, where: Where = None) -> dict:
 def compare_groups(
     cases: pd.DataFrame, problem: str, dimensions: Sequence[str], where: Where = None
 ) -> dict:
-    """How often a problem happens per group. Lift 3.0 means three times the average rate."""
+    """How often a problem happens per group. Lift 3.0 means three times the average rate.
+
+    `expected` is the number of violations the group would have at the average rate.
+    """
     _check(problem, PROBLEM_KINDS, "problem")
     if len(dimensions) not in (1, 2) or len(set(dimensions)) != len(dimensions):
         raise ValueError("Give one or two different dimensions.")
@@ -88,6 +93,8 @@ def compare_groups(
                 "violations": violations,
                 "rate": _ratio(violations, orders),
                 "lift": round(violations / orders / overall, 2) if overall else 0,
+                "expected": round(orders * overall, 1),
+                "could_be_chance": chance(violations, orders, overall) > LUCK,
                 "share_of_violations": _ratio(violations, total),
                 "small_sample": orders < MIN_GROUP,
             }
@@ -100,6 +107,37 @@ def compare_groups(
         "rate": _ratio(total, len(chosen)),
         "groups": groups[:MAX_GROUPS],
         "groups_not_shown": max(0, len(groups) - MAX_GROUPS),
+    }
+
+
+def chance(violations: int, orders: int, average: float) -> float:
+    """How likely at least this many violations are if the group is just average."""
+    return float(binom.sf(violations - 1, orders, average))
+
+
+def narrow_down(cases: pd.DataFrame, problem: str, where: Where) -> dict:
+    """Within one group, compare every dimension not used yet, all at once."""
+    _check(problem, PROBLEM_KINDS, "problem")
+    if not where:
+        raise ValueError("Give the group to look into, for example a supplier.")
+    chosen = select(cases, where)
+    violations = int(chosen[problem].sum())
+    within = {}
+    for dimension in DIMENSIONS:
+        if dimension in where:
+            continue
+        groups = compare_groups(cases, problem, [dimension], where)["groups"]
+        within[dimension] = [
+            {"value": g[dimension]}
+            | {k: g[k] for k in ("orders", "violations", "rate", "could_be_chance", "small_sample")}
+            for g in groups
+        ]
+    return {
+        "problem": problem,
+        "orders": len(chosen),
+        "violations": violations,
+        "rate": _ratio(violations, len(chosen)),
+        "within_group": within,
     }
 
 

@@ -27,6 +27,7 @@ TOOLS = {
     "get_case_timeline",
     "get_policy",
     "read_notes",
+    "narrow_down",
 }
 CALLS = [
     ("describe_log", {}),
@@ -37,6 +38,7 @@ CALLS = [
     ("compare_groups", {"problem": "paid_before_receipt", "dimensions": ["supplier", "priority"]}),
     ("get_process_map", {}),
     ("read_notes", {"problem": "paid_before_receipt"}),
+    ("narrow_down", {"problem": "late_payment", "where": {"supplier": "Nordwind Metall"}}),
     ("get_case_timeline", {"order_id": "PO-00001"}),
 ]
 

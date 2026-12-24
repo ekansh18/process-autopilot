@@ -12,8 +12,10 @@ class _Strict(BaseModel):
 
 
 class Claim(_Strict):
-    statement: str = Field(description="One fact. Every number must appear in the cited answer.")
-    evidence_id: str = Field(description="The evidence_id of the tool answer, e.g. E4.")
+    statement: str = Field(description="One fact. Every number must appear in a cited answer.")
+    evidence_ids: list[str] = Field(
+        min_length=1, max_length=6, description="Every tool answer it uses, e.g. ['E4', 'E7']."
+    )
 
 
 class Finding(_Strict):

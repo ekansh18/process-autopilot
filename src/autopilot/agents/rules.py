@@ -44,12 +44,13 @@ class RulesModel:
         cause = {d: group[d] for d in answer["args"]["dimensions"]}
         if score >= UNUSUAL and not any(a.get("tool") == "read_notes" for a in answers):
             # Required by the evidence check. These rules can't understand the notes.
-            return _calls(("read_notes", {"problem": problem, "where": cause}))
+            where = {"problem": problem, "where": cause}
+            return _calls(("read_notes", where), ("narrow_down", where))
         fact = f"{group['violations']} of {group['orders']} orders in the most unusual group."
         finding = {
             "conclusion": "no_single_cause",
             "summary": "No group of orders stands out.",
-            "claims": [{"statement": fact, "evidence_id": answer["evidence_id"]}],
+            "claims": [{"statement": fact, "evidence_ids": [answer["evidence_id"]]}],
         }
         if score >= UNUSUAL:
             finding |= {

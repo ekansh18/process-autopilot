@@ -54,9 +54,18 @@ def build_server(toolbox: Toolbox) -> FastMCP:
         where: Filter = None,
     ) -> dict:
         """Compare how often a problem happens across groups. Use it to find where a problem is
-        concentrated. Lift 3 means three times the average rate. Groups marked small_sample have
-        too few orders to trust."""
+        concentrated. Lift 3 means three times the average rate, and expected is how many
+        violations an average group of that size would have. could_be_chance means luck alone can
+        explain the group. small_sample means too few orders to trust."""
         return ask(toolbox.compare_groups, problem, dimensions, where)
+
+    @read_only
+    def narrow_down(
+        problem: Annotated[str, Field(description=f"One of {PROBLEM_KINDS}.")], where: Filter
+    ) -> dict:
+        """Look inside one group: compares every dimension not in the filter at once. If one value
+        there has nearly all violations, the true cause is narrower than the group."""
+        return ask(toolbox.narrow_down, problem, where)
 
     @read_only
     def read_notes(

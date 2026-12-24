@@ -135,6 +135,36 @@ def test_true_cause_ranks_first_among_its_dimensions(scenario):
     assert top["rate"] > 3 * runner_up["rate"]
 
 
+def test_groups_that_luck_can_explain_are_marked():
+    """6 of 124 at an average of 2.3% is luck; 72 of 112 at 5% is not."""
+    assert analysis.chance(6, 124, 0.0233) > 0.01
+    assert analysis.chance(72, 112, 0.0533) < 1e-9
+    assert analysis.chance(0, 50, 0.01) == 1.0
+    cases = build_cases(DEV_SCENARIOS["s08"].simulate())  # noise everywhere, no cause
+    for problem in ("paid_before_receipt", "duplicate_payment", "late_payment"):
+        for dimension in ("supplier", "category", "channel", "approver"):
+            groups = analysis.compare_groups(cases, problem, [dimension])["groups"]
+            assert all(g["could_be_chance"] for g in groups)
+
+
+def test_narrow_down_covers_every_other_dimension():
+    scenario = DEV_SCENARIOS["s12"]
+    cases = build_cases(scenario.simulate())
+    cause = scenario.fault.cause.as_dict()
+    broad = analysis.narrow_down(cases, scenario.fault.kind, {"supplier": cause["supplier"]})
+    assert set(broad["within_group"]) == {
+        "category", "amount_band", "priority", "channel", "approver",
+    }  # fmt: skip
+    rush, standard = broad["within_group"]["priority"]
+    assert rush["value"] == "rush" and rush["rate"] > 5 * standard["rate"]
+    assert not rush["could_be_chance"]
+    exact = analysis.narrow_down(cases, scenario.fault.kind, cause)
+    assert exact["violations"] == broad["within_group"]["priority"][0]["violations"]
+    assert all(v["could_be_chance"] for g in exact["within_group"].values() for v in g)
+    with pytest.raises(ValueError, match="group"):
+        analysis.narrow_down(cases, scenario.fault.kind, {})
+
+
 def test_read_notes():
     fault = Fault(kind="late_payment", cause=Scope(approver="Approver B", amount_band="high"),
                   strength=0.6, notes="not_agreed")  # fmt: skip

@@ -236,13 +236,13 @@ class Autopilot:
 
     async def critique(self, state: State) -> State:
         finding = state["finding"]
-        cited = {c["evidence_id"] for c in finding["claims"]}
+        cited = {i for c in finding["claims"] for i in c["evidence_ids"]}
         asked = [{k: e[k] for k in ("evidence_id", "tool", "args")} for e in
                  state["evidence"].values()]  # fmt: skip
-        overview = [
-            e for e in state["evidence"].values() if e["tool"] in ("list_deviations", "read_notes")
+        always = ("list_deviations", "narrow_down", "read_notes")
+        shown = [
+            e for i, e in state["evidence"].items() if i in cited or e["tool"] in always
         ]
-        shown = [e for e in state["evidence"].values() if e["evidence_id"] in cited or e in overview]
         verdict, calls = await hand_over(
             self._model,
             "submit_verdict",
