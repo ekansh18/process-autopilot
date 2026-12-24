@@ -94,7 +94,7 @@ export function ProcessMap({ map, problem, title = "Process map" }: { map: Data;
       <div className="canvas">
         <ReactFlow
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-          fitView fitViewOptions={{ padding: 0.06 }} minZoom={0.2} maxZoom={2}
+          fitView fitViewOptions={{ padding: "20px" }} minZoom={0.2} maxZoom={2}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}
           nodesFocusable={false} edgesFocusable={false} zoomOnScroll={false} preventScrolling={false}
           attributionPosition="bottom-right"

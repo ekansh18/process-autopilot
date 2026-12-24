@@ -54,7 +54,7 @@ Uploaded logs needed changes to the tools and prompts the agents use. A test com
 A fix is only worth proposing if it can be tested first. The simulator can test one, a file can't. So a run on an uploaded log ends with the explanation.
 
 ## 18. The dashboard replays recorded runs (milestone 6)
-A visitor should not need a key or have to wait. The page shows the real runs from the final evaluation and stops at the approval. What happens after it is computed by the ERP code and stored with the recording. The run with the wrong answer is one of the five on the first page.
+A visitor should not need a key or have to wait. The page shows the real runs from the final evaluation and stops at the approval. What happens after it is computed by the ERP code and stored with the recording. The run with the wrong answer is one of the five listed first.
 
 ## 19. No login, but closed to other websites (milestone 5)
 The server listens only on the user's own computer. Without more, any website open in the same browser could still send it requests, for example to start runs that use up the AI quota. It therefore refuses requests that come from another website or use another host name.

@@ -103,10 +103,10 @@ dd { margin: 0; }
 .help { display: grid; gap: 0.4rem; margin: 0.4rem 0 0; }
 .help > div { display: grid; grid-template-columns: 8rem 1fr; gap: 1rem; }
 .filter { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; min-width: 0; padding: 0.7rem 0.9rem 0.9rem; border-radius: 8px; background: var(--sunken); }
-.filter legend { float: left; width: 100%; padding: 0; font-weight: 600; font-size: 0.95rem; }
+.filter p { flex: 1 0 100%; font-weight: 600; font-size: 0.95rem; }
 .filter label { display: grid; flex: 1 1 9rem; max-width: 15rem; min-width: 0; color: var(--soft); font-size: 0.9rem; }
 .filter select { min-height: 38px; color: var(--ink); font-size: 0.95rem; }
-.filter .set select { border-color: var(--fix); background: var(--fix-wash); font-weight: 600; }
+.filter .set select { border-color: var(--fix); background-color: var(--fix-wash); font-weight: 600; }
 .ticks { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; }
 .ticks legend, .columns legend { padding: 0; margin-bottom: 0.4rem; font-weight: 600; }
 .ticks label { display: flex; align-items: center; gap: 0.5rem; min-height: 32px; }
@@ -154,6 +154,7 @@ button.quiet { min-height: 36px; padding: 0.25rem 0.8rem; font-size: 0.92rem; }
 button.link { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--fix-ink); font-weight: 500; text-align: left; text-decoration: underline; text-underline-offset: 0.15em; }
 button.icon { padding: 0; width: 40px; min-height: 40px; }
 select, input:not([type="radio"], [type="file"]) { width: 100%; min-height: 42px; padding: 0.35rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+select { appearance: none; padding-right: 2.2rem; text-overflow: ellipsis; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%237b879f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 0.8rem center; }
 label { font-weight: 500; }
 table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 th, td { text-align: left; padding: 0.5rem 0.8rem 0.5rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
@@ -195,7 +196,7 @@ summary:hover { color: var(--ink); }
 .run { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 .run-main { min-width: 0; }
 .problems { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
-.problem { position: relative; display: grid; align-content: start; justify-items: start; gap: 0.1rem; padding: 1rem clamp(0.7rem, 1.8vw, 1.6rem) 1.1rem; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
+.problem { position: relative; display: grid; align-content: start; justify-content: start; justify-items: start; gap: 0.1rem; padding: 1rem clamp(0.7rem, 1.8vw, 1.6rem) 1.1rem; border: 0; border-radius: 0; background: none; text-align: left; font-weight: 400; }
 .problem + .problem { border-left: 1px solid var(--rule); }
 .problem:hover:not(:disabled) { background: var(--sunken); }
 .problem:focus-visible { outline-offset: -3px; }
@@ -399,6 +400,7 @@ i.line { background: var(--line); }
   .help > div, .happened li { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 @media (max-width: 560px) {
+  .bars .plot { padding-right: 1.2rem; }
   .pair { grid-template-columns: minmax(0, 1fr); }
   .pair .name { grid-row: auto; }
   .pair .track { grid-column: 1; }

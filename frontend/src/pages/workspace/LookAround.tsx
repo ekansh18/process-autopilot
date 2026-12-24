@@ -21,7 +21,7 @@ export function LookAround({ log, where, go, onLog }: StepProps) {
           <div><dt>Cases</dt><dd>{number(d.orders)}</dd></div>
           <div><dt>Steps</dt><dd>{number(d.events)}</dd></div>
           <div><dt>Kinds of steps</dt><dd>{Object.keys(d.activities).length}</dd></div>
-          {d.model && <div><dt>Follow your BPMN model</dt><dd>{percent(d.model.cases_that_follow_it / d.orders)}</dd></div>}
+          {d.model && <div><dt>Follow the BPMN model</dt><dd>{percent(d.model.cases_that_follow_it / d.orders)}</dd></div>}
           {log.cases_with_note > 0 && <div><dt>Cases with a note</dt><dd>{number(log.cases_with_note)}</dd></div>}
         </dl>
         {log.kind === "purchasing" && (

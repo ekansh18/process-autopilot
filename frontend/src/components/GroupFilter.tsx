@@ -16,8 +16,8 @@ export function GroupFilter({ log, where, onChange }: Props) {
   const attributes = Object.entries(log.description.dimensions);
   if (!attributes.length) return null;
   return (
-    <fieldset className="filter">
-      <legend>Only cases with</legend>
+    <div className="filter" role="group" aria-labelledby="filter-title">
+      <p id="filter-title">Only cases with</p>
       {attributes.map(([name, values]) => (
         <label key={name} className={name in where ? "set" : undefined} title={log.kind === "purchasing" ? FIELD_HELP[name] : undefined}>
           {sentence(name)}
@@ -28,6 +28,6 @@ export function GroupFilter({ log, where, onChange }: Props) {
         </label>
       ))}
       {Object.keys(where).length > 0 && <button type="button" className="quiet" onClick={() => onChange({})}>Show all cases</button>}
-    </fieldset>
+    </div>
   );
 }

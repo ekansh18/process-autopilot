@@ -6,7 +6,7 @@ import { useResults } from "../lib/useResults.ts";
 import { conclusionTitle } from "../lib/words.ts";
 
 const SYSTEMS = [
-  ["agents", "Agents", "Investigator, critic and fix designer, with tools and checks"],
+  ["agents", "Agents", "One looks for the cause, one checks it, one suggests a rule"],
   ["rules", "Fixed rules", "Compares every pair of attributes, no AI"],
   ["single-prompt", "One prompt", "The same model, asked once, without tools"],
 ] as const;
@@ -32,7 +32,7 @@ export function Results() {
     <>
       <PageTop title={`The agents found the right answer in ${count("agents", (s) => s.correct)} of ${scenarios.length} unseen cases`}>
         <p>
-          Every case has a known answer, planted in simulated data. The agents were frozen first, then ran
+          Every case has a known answer, hidden in simulated data. The agents were frozen first, then ran
           once on each case. Naming only the supplier when just its rush orders are affected counts as wrong.
         </p>
       </PageTop>
@@ -42,7 +42,7 @@ export function Results() {
           <div className="scroll">
             <table className="matrix">
               <thead>
-                <tr><th>Case</th><th>What it tests</th><th>Planted in the data</th>{SYSTEMS.map(([id, name]) => <th key={id} className="c">{name}</th>)}</tr>
+                <tr><th>Case</th><th>What it tests</th><th>Hidden in the data</th>{SYSTEMS.map(([id, name]) => <th key={id} className="c">{name}</th>)}</tr>
               </thead>
               {LEVELS.map((level) => {
                 const rows = scenarios.filter((s) => s.level === level);
@@ -75,7 +75,7 @@ export function Results() {
                 <tbody>
                   <tr><td>Right answer</td>{SYSTEMS.map(([id]) => <td key={id} className="n">{count(id, (s) => s.correct)} of {scenarios.length}</td>)}</tr>
                   <tr>
-                    <td>Fix removes at least 80% of the problem</td>
+                    <td>The suggested rule removes at least 80% of the problem</td>
                     {SYSTEMS.map(([id]) => {
                       const asked = count(id, (s) => s.fix_works !== null);
                       return <td key={id} className="n">{asked ? `${count(id, (s) => s.fix_works)} of ${asked}` : "Not asked"}</td>;

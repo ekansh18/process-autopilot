@@ -1,22 +1,102 @@
 # Process Autopilot
 
-Agents that find, explain and fix problems in a purchase-to-pay process, with a human approving every fix.
+Find out which cases of a process go wrong, and what they have in common.
 
-The agents read an event log, find a group of orders where something goes wrong, back every number with evidence, and propose one rule change. It is tried on a copy first and applied only after a person approves it.
+For process analysts: add an event log, say what counts as a problem, and see which group of cases is behind it. You leave with a report and a list of the affected cases. If you want, AI agents read the notes in the log and explain what they find.
 
-![The dashboard: process map on the left, what the agents did on the right, and a decision waiting for a person](docs/images/dashboard.png)
+![Travel claims sent through the app are paid without an assessment in 51% of cases, against 1.3% for all others](docs/images/find-the-cause.png)
 
-## Results
+*In this example, 67 insurance claims were paid without being assessed. One group stands out: travel claims sent through the app.*
 
-On 22 held-back scenarios with a known answer, run once after freezing the agents:
+## How it works
 
-| Correct diagnosis | Basic (12) | Hard (10) | Total (22) |
+```mermaid
+flowchart LR
+    A[Event log] --> B[Look around]
+    B --> C[Say what a problem is]
+    C --> D[Find the cause]
+    D --> E[Report and list of cases]
+    D -. only if you ask .-> F[AI agents]
+    F -. their answer .-> D
+```
+
+| Who | Does what |
+|---|---|
+| **You** | Decide what a problem is, and what to do about it |
+| **Code** | Counts, compares the groups and checks the numbers |
+| **AI agents** | Read notes and explain, only if you ask them |
+
+## One example, step by step
+
+This is the insurance example that comes with the project: 1,200 made-up claims. Open **Example logs**, then **Insurance claims**, to follow along.
+
+### It starts with an event log
+
+An event log is a table of steps: which case, what happened, and when. Most business systems can export one. Further columns, here the product, the channel and the region, are what cases can be compared by.
+
+<img src="docs/images/raw-log.png" width="560" alt="The raw log: each row is one step of a claim, with a case number, a step and a time">
+
+### 1. Look around
+
+The map shows how claims really run. The blue line is the way most of them go. At 67 claims, a grey line goes from *Check documents* straight to *Approve claim*, past *Assess claim*.
+
+![Process map of 1,200 insurance claims, with filters for product, channel and region](docs/images/look-around.png)
+
+### 2. Say what a problem is
+
+A check is a sentence with choices. You see how many cases it hits before you add it. Other checks: a step never happens, happens at all, happens more than once, or takes too long to follow another one.
+
+![The check "Pay out happens without Assess claim before it" hits 67 of 1,200 cases](docs/images/what-is-a-problem.png)
+
+### 3. Find the cause
+
+The program compares all groups, by one and two attributes at a time, and lists only those that chance is very unlikely to explain. If nothing stands out, it says so. Then you can look inside a group:
+
+![Inside the group: 53 of 104 cases have the problem, and about 52 fewer would if it were like the others](docs/images/inside.png)
+
+And you can open any single case to see what happened. This claim was approved and paid without *Assess claim*:
+
+![Claim C-0100 step by step: registered, documents checked, approved, paid out, closed](docs/images/one-case.png)
+
+### 4. Take it with you
+
+A report with the finding, how it was found and what to keep in mind, plus the affected cases as a CSV file. Code writes the report from the counts. No AI is involved.
+
+![The report on claims that were paid without an assessment](docs/images/report.png)
+
+## What the AI agents add
+
+Counting shows *where* a problem happens. Sometimes the notes in the log show whether it is one at all: a supplier may have an agreement to be paid early. Reading that is the agents' job.
+
+1. **One agent looks for the cause.** It can only use read-only tools, and has to say which answer each number comes from.
+2. **Code checks the numbers.** Every number must appear in the answer it cites. If not, the finding goes back.
+3. **A second agent checks the reasoning.** It can send the finding back once.
+4. **In the purchasing examples, a third agent suggests a rule.** The rule is tested on a copy of the simulated system. It is applied only after a person approves exactly that rule.
+
+In this recorded run, someone had written notes on the invoices telling reviewers to ignore the problem. The agents reported it anyway:
+
+![A recorded run: the agents found that invoices from one supplier sent by email are paid before the goods arrive. They suggest a rule, and it waits for a decision](docs/images/agents.png)
+
+You can play 22 recorded runs on the **Recordings** page, without a key.
+
+## How accurate is it?
+
+22 purchasing test cases with a known answer, held back until the agents were finished, each run once:
+
+![All 22 test cases side by side: agents 21 right, fixed rules 19, one prompt 16](docs/images/results.png)
+
+| Right answer | Basic (12) | Hard (10) | Total (22) |
 |---|---|---|---|
 | **Agents** | 12 | 9 | **21** |
 | Fixed rules, no AI | 12 | 7 | 19 |
 | One prompt, no tools | 11 | 5 | 16 |
 
-Simple rules are enough for the basic cases. The agents are ahead where someone has to read the invoice notes to tell a real problem from an agreed exception. Details, limits and the one wrong answer are in [docs/results.md](docs/results.md).
+- **Simple rules are enough for the basic cases.** That is why the page compares groups first, and offers the agents second.
+- **The agents are ahead where notes matter:** telling a real problem from an agreed exception.
+- **22 cases are few.** Two more right answers than the rules is a sign, not proof.
+- **The test cases are made up by this project.** The score says nothing about your data. The page's own way of comparing groups and asking the agents second has not been scored.
+
+Details and the one wrong answer are in [docs/results.md](docs/results.md).
 
 ## Run it
 
@@ -30,10 +110,10 @@ uv run python -m autopilot.api          # then open http://localhost:8000
 
 | Page | What you can do | Needs a key |
 |---|---|---|
-| Recorded runs | Replay real agent runs, open their evidence, approve or reject the fix | No |
-| Results | See all 22 scored cases, and open each one | No |
-| Live | Run the agents on a practice scenario | Only for AI. Fixed rules work without |
-| Your own log | Investigate your own process | Only for AI. Fixed rules work without |
+| Your own log | Add a file, then go through the four steps above | Only to ask the agents |
+| Example logs | The same with 13 purchasing logs and 1 insurance log | Only to ask the agents |
+| Recordings | Watch the agents on the 22 test cases | No |
+| How accurate is it? | See every test case and who got it right | No |
 
 This is one server: FastAPI answers under `/api` and also serves the built page. The server is reachable only from your own computer. It has no login, so do not put it on the internet as it is.
 
@@ -46,20 +126,18 @@ cd frontend && npm run dev              # frontend, in a second terminal: http:/
 
 ## Use your own process data
 
-Open **Your own log** and choose a file, or start with **Use an example**.
-
 | File | Formats |
 |---|---|
 | Event log | XES (`.xes`, `.xes.gz`), CSV, JSON (a list of events), OCEL 2.0 (`.json`, `.xml`, `.sqlite`) |
 | Process model, optional | BPMN 2.0 (`.bpmn`) |
 
-- **CSV and JSON** need one row per step, with a case, a step name and a time. If the columns have unusual names, the page asks which is which. All other columns that stay the same within a case can be compared.
-- **What is checked:** repeated steps, cases that took more than twice the median time, and, with a BPMN model, cases that did not follow it. An OCEL log with the same structure as the simulator's gets the purchase-to-pay checks instead.
-- **What the agents do:** find the group of cases behind a problem and explain it with evidence. They do not propose or apply fixes, because there is no system behind a file to test them on.
-- **Privacy:** files stay in memory and are gone when you stop the program. If you choose AI, attribute values, counts and notes from your log are sent to the AI service you set up. Fixed rules send nothing.
-- **Limits:** 50 MB, 500,000 events, 7 attributes. The published score is about purchase-to-pay data, not other processes.
+- **CSV and JSON** need one row per step, with a case, a step name and a time. If the columns have unusual names, the page asks which is which. Columns that stay the same within a case can be compared.
+- **Already checked for you:** repeated steps, cases that took more than twice the median time, and, with a BPMN model, cases that did not follow it. You can add up to 6 checks of your own. An OCEL log with the same structure as the simulator's gets the three purchasing checks instead.
+- **No rules on your own log.** A file has no system behind it to test a rule on, so the agents only explain.
+- **Privacy:** files stay in memory and are gone when you stop the program. If you ask the agents, attribute values, counts and notes from your log are sent to the AI service you set up. Otherwise nothing leaves your computer.
+- **Limits:** 50 MB, 500,000 events, 7 attributes compared at a time.
 
-[`examples/`](examples) has a made-up insurance process as CSV, XES and BPMN.
+[`examples/`](examples) has the insurance process as CSV, XES and BPMN.
 
 ## Choose your AI service
 
@@ -108,17 +186,17 @@ cd frontend && npm test                                     # the dashboard's lo
 | Part | What it does |
 |---|---|
 | `src/autopilot/sim` | Simulated ERP. Writes an object-centric event log (OCEL 2.0) and can plant a known problem in it |
-| `src/autopilot/mining` | Finds late, duplicate and too-early payments, and compares groups of orders |
+| `src/autopilot/mining` | Finds problems in a log, compares groups, and lists the ones that stand out |
 | `src/autopilot/mcp_server` | Read-only tools over MCP. Every answer has an evidence ID |
-| `src/autopilot/agents` | The loop: investigate, check the evidence, critique, design a fix, wait for approval, apply |
+| `src/autopilot/agents` | The agents: look for the cause, check it, suggest a rule, wait for approval, apply |
 | `src/autopilot/evals` | Scores the agents against known answers and two baselines |
-| `src/autopilot/imports` | Reads event logs and BPMN models that users bring |
-| `src/autopilot/api` | FastAPI server: runs, live events, decisions and uploads |
+| `src/autopilot/imports` | Reads event logs and BPMN models that users bring, and the checks they define |
+| `src/autopilot/api` | FastAPI server: logs, checks, reports, and live runs of the agents |
 | `frontend` | The dashboard, in React and TypeScript |
 
-Effects of fixes are simulated, and are a best case: in the simulator, giving someone more work does not slow them down.
+Effects of rules are simulated, and are a best case: in the simulator, giving someone more work does not slow them down.
 
-All data is made up by code in this repository. See the [design](docs/design.md), the [decision log](docs/decisions.md) and the [test scenarios](docs/scenarios.md).
+All data in this repository is made up by its own code. See the [design](docs/design.md), the [decision log](docs/decisions.md) and the [test scenarios](docs/scenarios.md).
 
 ## Licence
 
