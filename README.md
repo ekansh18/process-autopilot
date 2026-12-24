@@ -6,6 +6,18 @@ The agents read an event log, find a group of orders where something goes wrong,
 
 **Status:** the simulator, mining tools, agent loop and evaluation work from the command line. The API and dashboard are next.
 
+## Results
+
+On 22 held-back scenarios with a known answer, run once after freezing the agents:
+
+| Correct diagnosis | Basic (12) | Hard (10) | Total (22) |
+|---|---|---|---|
+| **Agents** | 12 | 9 | **21** |
+| Fixed rules, no AI | 12 | 7 | 19 |
+| One prompt, no tools | 11 | 5 | 16 |
+
+Simple rules are enough for the basic cases. The agents are ahead where someone has to read the invoice notes to tell a real problem from an agreed exception. Details, limits and the one wrong answer are in [docs/results.md](docs/results.md).
+
 ## Run it
 
 Needs [uv](https://docs.astral.sh/uv/) and Python 3.12. Everything here works without an API key:
