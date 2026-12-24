@@ -1,8 +1,9 @@
 """Run the agents from the command line.
 
   python -m autopilot.agents check                      is the model set up? (sends nothing)
+  python -m autopilot.agents models                     which models may this key use?
   python -m autopilot.agents run --scenario s01         offline, with fixed rules instead of AI
-  python -m autopilot.agents run --scenario s01 --ai    with the free model from .env
+  python -m autopilot.agents run --scenario s01 --ai    with the model from .env
   python -m autopilot.agents approve RUN_ID CHANGE_ID   continue a paused run
   python -m autopilot.agents reject RUN_ID CHANGE_ID --comment "why"
 """
@@ -17,7 +18,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from autopilot.agents.events import EventLog, RunEvent
 from autopilot.agents.graph import Autopilot
-from autopilot.agents.llm import ModelUnavailable, OpenRouterModel
+from autopilot.agents.llm import ChatModel, ModelUnavailable, list_models
 from autopilot.agents.rules import RulesModel
 from autopilot.settings import ROOT, Settings
 from autopilot.sim.control import ApprovalMissing, ErpControl
@@ -70,9 +71,10 @@ async def main() -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check")
+    commands.add_parser("models")
     run = commands.add_parser("run")
     run.add_argument("--scenario", choices=sorted(DEV_SCENARIOS), default="s01")
-    run.add_argument("--ai", action="store_true", help="use the free model from .env")
+    run.add_argument("--ai", action="store_true", help="use the model from .env")
     for name in ("approve", "reject"):
         answer = commands.add_parser(name)
         answer.add_argument("run_id")
@@ -82,6 +84,9 @@ async def main() -> int:
 
     if args.command == "check":
         print(Settings().status())
+        return 0
+    if args.command == "models":
+        print("\n".join(await list_models(Settings())))
         return 0
 
     if args.command == "run":
@@ -93,7 +98,7 @@ async def main() -> int:
             print(f"No run called {run_id}.")
             return 1
     scenario, kind, *_ = run_id.split("-")
-    model = OpenRouterModel(Settings()) if kind == "ai" else RulesModel()
+    model = ChatModel(Settings()) if kind == "ai" else RulesModel()
     RUNS.mkdir(parents=True, exist_ok=True)
     async with AsyncSqliteSaver.from_conn_string(str(RUNS / "paused.sqlite")) as saver:
         log = PrintedLog(run_id, RUNS / f"{run_id}.jsonl")

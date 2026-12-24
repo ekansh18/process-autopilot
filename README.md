@@ -16,15 +16,17 @@ uv run python -m autopilot.evals --system rules        # score those rules
 uv run python -m autopilot.mcp_server --scenario s01   # the mining tools over MCP (stdio)
 ```
 
-To use a language model, create `.env` in the project root. Only free OpenRouter models are accepted.
+To use a language model, create `.env` in the project root. It works with [KI:connect](https://chat.kiconnect.nrw), the AI service for universities in North Rhine-Westphalia, or with free models on OpenRouter. Other addresses are refused.
 
 ```
-OPENROUTER_API_KEY=...
-AUTOPILOT_MODEL=...      # must end in :free
+AUTOPILOT_API_KEY=...
+AUTOPILOT_BASE_URL=https://chat.kiconnect.nrw/api/v1
+AUTOPILOT_MODEL=...      # a name from the "models" command below
 ```
 
 ```bash
 uv run python -m autopilot.agents check                      # is it set up? sends nothing
+uv run python -m autopilot.agents models                     # which models may this key use?
 uv run python -m autopilot.agents run --scenario s01 --ai
 uv run python -m autopilot.evals --system agents             # continues where it stopped
 ```

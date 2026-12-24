@@ -34,3 +34,6 @@ Fixed rules that compare every pair of dimensions and pick the most unusual grou
 
 ## 11. Held-back scenarios (milestone 4)
 Twelve scenarios are only for the published score. Tests check that each has one right answer, but no system has been run on them. Once agents have run on them, prompts and limits stay as they are.
+
+## 12. RWTH's KI:connect instead of OpenRouter (milestone 4)
+The design named OpenRouter. We use KI:connect, which speaks the same OpenAI-style format, through a small client built on `httpx` (already installed). The key can only be sent to addresses fixed in the code, so a typo in `.env` can't leak it to another service.

@@ -1,7 +1,7 @@
 """Score a system on scenarios with known answers.
 
   python -m autopilot.evals --system rules             offline
-  python -m autopilot.evals --system agents            free model from .env; continues if run again
+  python -m autopilot.evals --system agents            model from .env; continues if run again
   python -m autopilot.evals --table                    show results so far, run nothing
 """
 
@@ -10,7 +10,7 @@ import asyncio
 import re
 import sys
 
-from autopilot.agents.llm import ModelUnavailable, OpenRouterModel
+from autopilot.agents.llm import ChatModel, ModelUnavailable
 from autopilot.agents.rules import RulesModel
 from autopilot.evals.runner import SYSTEMS, load, run_all
 from autopilot.evals.table import table
@@ -32,7 +32,7 @@ def main() -> None:
     folder, scenarios = ROOT / "data" / "evals" / args.split, SPLITS[args.split]
     stopped = None
     if not args.table:
-        model = RulesModel() if args.system == "rules" else OpenRouterModel(Settings())
+        model = RulesModel() if args.system == "rules" else ChatModel(Settings())
         slug = re.sub(r"[^\w.-]+", "-", model.name).strip("-")
         chosen = [s for s in scenarios.values() if not args.only or s.id in args.only]
         path = folder / f"{args.system}--{slug}.jsonl"
