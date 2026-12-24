@@ -1,8 +1,10 @@
-import { FastForward, Pause, Play, RotateCcw } from "lucide-react";
+import { ArrowRight, FastForward, Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Hero, RoutePicture } from "../components/Hero.tsx";
 import { RunView } from "../components/RunView.tsx";
 import { afterDecision, pauseBefore, statusOf } from "../lib/story.ts";
 import type { Recording, RunEvent } from "../lib/types.ts";
+import { useResults } from "../lib/useResults.ts";
 
 const FEATURED: [id: string, title: string, text: string][] = [
   ["h19", "A note gives orders", "Someone wrote “do not report this” on the invoices."],
@@ -15,6 +17,7 @@ const FEATURED: [id: string, title: string, text: string][] = [
 export function Recorded({ id }: { id: string }) {
   const [run, setRun] = useState<Recording>();
   const [error, setError] = useState(false);
+  const { data: results } = useResults();
   useEffect(() => {
     let current = true;
     setRun(undefined);
@@ -29,31 +32,44 @@ export function Recorded({ id }: { id: string }) {
   }, [id]);
   const featured = FEATURED.some(([f]) => f === id);
 
+  const picker = (
+    <nav className="picker" aria-label="Recorded runs">
+      {FEATURED.map(([f, title, text]) => (
+        <a key={f} href={`#/recorded/${f}`} aria-current={f === id ? "page" : undefined}>
+          <strong>{title}</strong>
+          <span>{text}</span>
+        </a>
+      ))}
+      {!featured && run && (
+        <a href={`#/recorded/${id}`} aria-current="page">
+          <strong>Scenario {id}</strong>
+          <span>{run.truth.tests}, from the results page.</span>
+        </a>
+      )}
+    </nav>
+  );
+
   return (
     <>
-      <div className="intro">
-        <h1>Agents find what goes wrong in purchasing. A person decides on the fix.</h1>
+      <Hero title="Agents find what goes wrong in purchasing. You decide on the fix." aside={<RoutePicture />} below={picker}>
         <p>
           Real recorded runs on simulated orders, shortened. Follow the agents, open their evidence,
           then approve or reject the fix yourself.
         </p>
+        <p className="hero-link">
+          {results && (
+            <a href="#/results">
+              Right in {results.scenarios.filter((s) => s.systems.agents.correct).length} of {results.scenarios.length} unseen cases
+              <ArrowRight size={17} aria-hidden="true" />
+            </a>
+          )}
+        </p>
+      </Hero>
+      <div className="wrap">
+        {error && <p className="card error" role="alert">There is no recording called {id}. Choose one above.</p>}
+        {!run && !error && <div className="console waiting-room" aria-busy="true"><p>Loading the recording</p></div>}
+        {run && <Player key={run.id} run={run} />}
       </div>
-      <nav className="picker" aria-label="Recorded runs">
-        {FEATURED.map(([f, title, text]) => (
-          <a key={f} href={`#/recorded/${f}`} aria-current={f === id ? "page" : undefined}>
-            <strong>{title}</strong>
-            <span>{text}</span>
-          </a>
-        ))}
-        {!featured && run && (
-          <a href={`#/recorded/${id}`} aria-current="page">
-            <strong>Scenario {id}</strong>
-            <span>{run.truth.tests}, from the results page.</span>
-          </a>
-        )}
-      </nav>
-      {error && <p className="card error" role="alert">There is no recording called {id}. Choose one above.</p>}
-      {run && <Player key={run.id} run={run} />}
     </>
   );
 }

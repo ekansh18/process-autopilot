@@ -1,11 +1,12 @@
-import { Check, X } from "lucide-react";
+import { Check, UserRound, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { tell } from "../lib/story.ts";
+import { stages, tell } from "../lib/story.ts";
 import type { RunEvent, Status, Truth } from "../lib/types.ts";
 import { changeInWords, conclusionTitle, number, percent, problemName } from "../lib/words.ts";
 import { BeforeAfter } from "./BeforeAfter.tsx";
 import { EvidencePanel } from "./EvidencePanel.tsx";
 import { ProcessMap } from "./ProcessMap.tsx";
+import { Rail } from "./Rail.tsx";
 import { Timeline } from "./Timeline.tsx";
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
 /** One run, live or recorded. */
 export function RunView({ events, status, onDecide, truth, controls }: Props) {
   const story = useMemo(() => tell(events), [events]);
+  const route = useMemo(() => stages(events, status, !!onDecide), [events, status, !!onDecide]);
   const [open, setOpen] = useState<string>();
   const [picked, setPicked] = useState<string>();
   const { detected, finding, comparison, pending } = story;
@@ -26,38 +28,51 @@ export function RunView({ events, status, onDecide, truth, controls }: Props) {
   const evidence = open ? story.evidence.get(open) : undefined;
 
   if (!detected) {
-    return <div className="card loading">{events.length ? events.at(-1)!.type === "failed" && <Timeline story={story} status={status} onEvidence={setOpen} /> : <p>Preparing the log.</p>}{controls}</div>;
+    return (
+      <div className="console waiting-room" aria-busy={status === "running"}>
+        {events.at(-1)?.type === "failed" ? <Timeline story={story} status={status} onEvidence={setOpen} /> : <p>Preparing the log</p>}
+        {controls}
+      </div>
+    );
   }
   return (
-    <div className="run">
-      <div className="run-main">
-        <div className="problems" role="group" aria-label="Problems in this log. Choose one to mark it on the map.">
-          {detected.problems.map((p) => (
-            <button
-              key={p.problem} type="button" aria-pressed={problem === p.problem}
-              className={finding?.problem === p.problem && finding.conclusion === "root_cause" ? "problem found" : "problem"}
-              onClick={() => setPicked(p.problem)}
-            >
-              <span>{problemName(p.problem)}</span>
-              <strong>{number(p.orders)}</strong>
-              <small>{percent(p.rate)} of {number(detected.orders)}</small>
-            </button>
-          ))}
+    <div className="console">
+      <header className="console-top">
+        <Rail stages={route} />
+        {controls}
+      </header>
+      <div className="run">
+        <div className="run-main">
+          <div className="problems" role="group" aria-label="Problems in this log. Choose one to mark it on the map.">
+            {detected.problems.map((p) => {
+              const found = finding?.problem === p.problem && finding.conclusion === "root_cause";
+              return (
+                <button
+                  key={p.problem} type="button" aria-pressed={problem === p.problem}
+                  className={found ? "problem found" : "problem"}
+                  onClick={() => setPicked(p.problem)}
+                >
+                  <span>{problemName(p.problem)}</span>
+                  <strong>{number(p.orders)}</strong>
+                  <small>{found ? "Cause found" : `${percent(p.rate)} of ${number(detected.orders)}`}</small>
+                </button>
+              );
+            })}
+          </div>
+          <ProcessMap map={detected.process_map} problem={problem} />
         </div>
-        <ProcessMap map={detected.process_map} problem={problem} />
-        {comparison && <BeforeAfter {...comparison} problem={finding?.problem} />}
+        <section className="run-agents" aria-labelledby="agents-title">
+          <div className="run-agents-inner">
+            <h2 id="agents-title">What the agents did</h2>
+            <Timeline story={story} status={status} now={route.find((s) => s.state === "now")?.id} onEvidence={setOpen} />
+            {pending && onDecide && (
+              <Decision key={pending.change_id + events.length} title={changeInWords(pending.change)} onDecide={(ok, comment) => onDecide(pending.change_id, ok, comment)} />
+            )}
+            {truth && story.outcome && <Answer truth={truth} finding={finding} outcome={story.outcome} />}
+          </div>
+        </section>
       </div>
-      <section className="card run-agents" aria-labelledby="agents-title">
-        <header>
-          <h2 id="agents-title">Agents</h2>
-          {controls}
-        </header>
-        <Timeline story={story} status={status} onEvidence={setOpen} />
-        {pending && onDecide && (
-          <Decision key={pending.change_id + events.length} title={changeInWords(pending.change)} onDecide={(ok, comment) => onDecide(pending.change_id, ok, comment)} />
-        )}
-        {truth && story.outcome && <Answer truth={truth} finding={finding} outcome={story.outcome} />}
-      </section>
+      {comparison && <BeforeAfter {...comparison} problem={finding?.problem} />}
       {evidence && <EvidencePanel key={open} evidence={evidence} onClose={() => setOpen(undefined)} />}
     </div>
   );
@@ -76,7 +91,7 @@ function Decision({ title, onDecide }: { title: string; onDecide: (approved: boo
   };
   return (
     <form className="decision" onSubmit={(e) => e.preventDefault()}>
-      <h3>Your decision</h3>
+      <h3><UserRound size={17} aria-hidden="true" />Your decision</h3>
       <p>{title}.</p>
       <label>
         Comment for the agents (optional)

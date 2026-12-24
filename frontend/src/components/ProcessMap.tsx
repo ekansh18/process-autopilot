@@ -15,7 +15,7 @@ function Box({ data }: NodeProps<BoxNode>) {
   return (
     <div className={data.marked ? "box marked" : "box"}>
       <Handle type="target" position={Position.Top} />
-      <span>{data.name}</span>
+      <span title={data.name}>{data.name}</span>
       <small>{number(data.count)}</small>
       <Handle type="source" position={Position.Bottom} />
     </div>
@@ -24,16 +24,14 @@ function Box({ data }: NodeProps<BoxNode>) {
 
 function Flow({ data, markerEnd }: EdgeProps<LineEdge>) {
   const { line, show } = data!;
+  const d = path(line.points);
   return (
     <>
-      <BaseEdge
-        path={path(line.points)}
-        markerEnd={markerEnd}
-        style={{ strokeWidth: line.thickness, stroke: line.marked ? "var(--alarm)" : "var(--line)" }}
-      />
+      <BaseEdge path={d} markerEnd={markerEnd} style={{ strokeWidth: line.thickness, stroke: colour(line) }} />
+      {line.marked && <path className="travel" d={d} />}
       <EdgeLabelRenderer>
         <span
-          className={line.marked ? "flow-label marked" : "flow-label"}
+          className={line.marked ? "flow-label marked" : line.usual ? "flow-label usual" : "flow-label"}
           style={{ transform: `translate(-50%, -50%) translate(${line.label.x}px, ${line.label.y}px)` }}
         >
           {show === "count" ? number(line.count) : `${line.median_days} d`}
@@ -42,6 +40,8 @@ function Flow({ data, markerEnd }: EdgeProps<LineEdge>) {
     </>
   );
 }
+
+const colour = (line: Line) => (line.marked ? "var(--alarm)" : line.usual ? "var(--fix)" : "var(--line)");
 
 // Given up front, so the lines never have to wait for the boxes to be measured.
 const HANDLES = [
@@ -63,13 +63,13 @@ export function ProcessMap({ map, problem }: { map: Data; problem?: string }) {
   const edges = useMemo(() => drawn.lines.map((line): LineEdge => ({
     id: line.id, type: "flow", source: line.from, target: line.to, data: { line, show },
     markerEnd: {
-      type: "arrowclosed" as const, width: 14, height: 14, markerUnits: "userSpaceOnUse",
-      color: line.marked ? "var(--alarm)" : "var(--line)",
+      type: "arrowclosed" as const, width: 17, height: 17, markerUnits: "userSpaceOnUse",
+      color: colour(line),
     } as Edge["markerEnd"],
   })), [drawn, show]);
 
   return (
-    <section className="card map" aria-labelledby="map-title">
+    <section className="map" aria-labelledby="map-title">
       <header>
         <h2 id="map-title">Process map</h2>
         <div className="row">
@@ -86,6 +86,11 @@ export function ProcessMap({ map, problem }: { map: Data; problem?: string }) {
           )}
         </div>
       </header>
+      <p className="legend">
+        <span><i className="key way fix" />More than half go this way</span>
+        <span><i className="key way line" />Other ways</span>
+        {drawn.lines.some((l) => l.marked) && <span><i className="key way alarm" />Where this problem shows</span>}
+      </p>
       <div className="canvas">
         <ReactFlow
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}

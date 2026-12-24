@@ -1,19 +1,30 @@
-import { Bot, Cog, UserRound } from "lucide-react";
+import { Bot, Calculator, UserRound } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
-import type { Step, Story } from "../lib/story.ts";
+import type { Stage, Step, Story } from "../lib/story.ts";
 import type { Status } from "../lib/types.ts";
 import { changeInWords, conclusionTitle, number, outcomeName, problemName, question } from "../lib/words.ts";
 
 type Who = "ai" | "code" | "person";
-const WHO = { ai: [Bot, "AI"], code: [Cog, "Code"], person: [UserRound, "Person"] } as const;
+const WHO = { ai: [Bot, "AI"], code: [Calculator, "Code"], person: [UserRound, "Person"] } as const;
+
+const BUSY: Partial<Record<Stage["id"], string>> = {
+  ask: "The investigator is asking the data",
+  check: "Checking every number against its evidence",
+  critic: "The critic is reviewing the finding",
+  fix: "The fix designer is working on a proposal",
+  trial: "Trying the fix on a copy",
+  after: "Applying the fix",
+};
 
 interface Props {
   story: Story;
   status: Status;
+  now?: Stage["id"];
   onEvidence: (id: string) => void;
 }
 
-export function Timeline({ story, status, onEvidence }: Props) {
+export function Timeline({ story, status, now, onEvidence }: Props) {
+  const rules = story.detected?.model.startsWith("rules") ?? false;
   const list = useRef<HTMLOListElement>(null);
   const following = useRef(true); // until the reader scrolls up
   useEffect(() => {
@@ -28,7 +39,7 @@ export function Timeline({ story, status, onEvidence }: Props) {
       }}
     >
       {story.steps.map((step) => <Entry key={step.key} step={step} story={story} onEvidence={onEvidence} />)}
-      {status === "running" && <li className="working"><span className="mark" aria-hidden="true" /><p>Working</p></li>}
+      {status === "running" && <li className="working"><span className="mark" aria-hidden="true"><i /><i /><i /></span><p>{(!rules && now && BUSY[now]) || "Working"}</p></li>}
     </ol>
   );
 }
@@ -70,7 +81,7 @@ function Entry({ step, story, onEvidence }: { step: Step; story: Story; onEviden
       const { finding } = event.payload;
       return (
         <Item who={agent} title={rules ? "What the rules found" : "Investigator's finding"} strong>
-          <h3>{conclusionTitle(finding)}</h3>
+          <p className="verdict">{conclusionTitle(finding)}</p>
           <p>{finding.summary}</p>
           <ul className="claims">
             {finding.claims.map((c, i) => <li key={i}>{c.statement} <span className="chips">{c.evidence_ids.map(chip)}</span></li>)}
@@ -96,7 +107,7 @@ function Entry({ step, story, onEvidence }: { step: Step; story: Story; onEviden
     case "designed":
       return (
         <Item who={agent} title={rules ? "Proposed fix" : "Fix designer's proposal"} strong>
-          <h3>{changeInWords(event.payload.change)}</h3>
+          <p className="verdict">{changeInWords(event.payload.change)}</p>
           <p>{event.payload.rationale}</p>
         </Item>
       );
@@ -139,9 +150,9 @@ function Item(props: { who: Who; title: string; tone?: "alarm" | "good"; strong?
   const [Icon, name] = WHO[props.who];
   return (
     <li className={["entry", props.who, props.tone, props.strong && "strong"].filter(Boolean).join(" ")}>
-      <span className="mark" title={name}><Icon size={15} aria-label={name} /></span>
+      <span className="mark" aria-hidden="true"><Icon size={16} /></span>
       <div>
-        <h4>{props.title}</h4>
+        <h3>{props.title}<span className="who">{name}</span></h3>
         {props.children}
       </div>
     </li>

@@ -2,12 +2,14 @@
 import dagre from "@dagrejs/dagre";
 import type { Flow, ProcessMap } from "./types.ts";
 
-export const BOX = { width: 148, height: 46 };
+export const BOX = { width: 176, height: 46 };
 const COMMON = 0.05; // lines used by fewer cases are hidden at first
 
 export interface Line extends Flow {
   id: string;
   marked: boolean;
+  /** More than half of all cases go this way. */
+  usual: boolean;
   points: { x: number; y: number }[];
   thickness: number;
   label: { x: number; y: number };
@@ -43,7 +45,7 @@ export function layout(map: ProcessMap, problem: string | undefined, all: boolea
     (f) => all || f.count >= COMMON * map.orders || isMarked(problem, f),
   );
   const graph = new dagre.graphlib.Graph({ multigraph: true });
-  graph.setGraph({ rankdir: "TB", nodesep: 46, ranksep: 38, edgesep: 26, marginx: 12, marginy: 12, acyclicer: "greedy" });
+  graph.setGraph({ rankdir: "TB", nodesep: 50, ranksep: 52, edgesep: 26, marginx: 12, marginy: 12, acyclicer: "greedy" });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const { activity } of map.activities) graph.setNode(activity, { ...BOX });
   // The same lines count whichever problem is chosen, so the boxes stay put.
@@ -67,19 +69,22 @@ export function layout(map: ProcessMap, problem: string | undefined, all: boolea
       ...f,
       id: `${f.from} > ${f.to}`,
       marked: mark,
+      usual: f.count > map.orders / 2,
       points,
       label: along(points, paired ? 0.3 : 0.5), // so that two opposite lines keep their numbers apart
-      thickness: 1.2 + 4 * Math.sqrt(f.count / most),
+      thickness: mark ? 6 : 1.5 + 5 * Math.sqrt(f.count / most), // marked ones carry dots, so they need room
     };
   });
   return {
     boxes: map.activities.map(({ activity, count }) => ({
       id: activity, count, marked: marked.has(activity), ...at(activity),
     })),
-    lines: lines.sort((a, b) => Number(a.marked) - Number(b.marked)), // marked ones on top
+    lines: lines.sort((a, b) => rank(a) - rank(b)), // usual ones over rare ones, marked ones on top
     hidden: map.flows.length - shown.length + map.flows_not_shown,
   };
 }
+
+const rank = (line: Line) => (line.marked ? 2 : line.usual ? 1 : 0);
 
 type Point = { x: number; y: number };
 

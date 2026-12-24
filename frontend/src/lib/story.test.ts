@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { layout } from "./map.ts";
-import { afterDecision, statusOf, tell } from "./story.ts";
+import { afterDecision, stages, statusOf, tell } from "./story.ts";
 import type { Recording, Results } from "./types.ts";
 import { changeInWords, conclusionTitle, question } from "./words.ts";
 
@@ -78,4 +78,38 @@ test("fixes are described in plain words", () => {
     changeInWords({ type: "reassign_approvers", amount_band: "low", approvers: ["Approver A", "Approver C"] }),
     "Let Approver A and Approver C approve invoices under 1,000",
   );
+});
+
+const inShort = (list: ReturnType<typeof stages>) => list.map((s) => `${s.id} ${s.state}`).join(", ");
+
+test("the agents' route follows a run up to the decision and past it", () => {
+  const run = runs.find((r) => r.id === "h19")!;
+  const show = (events: Recording["events"]) => inShort(stages(events, statusOf(events, false), true));
+  const until = (type: string) => run.events.slice(0, run.events.findIndex((e) => e.type === type) + 1);
+  assert.equal(show(until("detected")), "log done, ask now, check todo, critic todo, fix todo, trial todo, you todo, after todo");
+  assert.equal(show(until("evidence_rejected")), "log done, ask now, check todo, critic todo, fix todo, trial todo, you todo, after todo");
+  assert.equal(show(until("verdict")), "log done, ask done, check done, critic done, fix now, trial todo, you todo, after todo");
+  assert.equal(show(run.events), "log done, ask done, check done, critic done, fix done, trial done, you now, after todo");
+  assert.ok(!/now|todo|skipped/.test(show([...run.events, ...afterDecision(run, true, "")])));
+  assert.match(show([...run.events, ...afterDecision(run, false, "")]), /you done, after skipped$/);
+});
+
+test("the agents' route skips the fix when there is nothing to fix", () => {
+  const { events } = runs.find((r) => r.id === "h11")!;
+  assert.match(inShort(stages(events, statusOf(events, true), true)), /critic done, fix skipped, trial skipped, you skipped, after skipped$/);
+  assert.match(inShort(stages(events, statusOf(events, true), false)), /critic done$/); // your own log: no fixes at all
+});
+
+test("no recording ends with a stage still in progress, except a decision", () => {
+  for (const run of runs) {
+    const now = stages(run.events, statusOf(run.events, true), true).filter((s) => s.state === "now");
+    assert.deepEqual(now.map((s) => s.id), tell(run.events).pending ? ["you"] : [], run.id);
+  }
+});
+
+test("the usual route on the map is what more than half of the cases do", () => {
+  const map = tell(runs.find((r) => r.id === "h19")!.events).detected!.process_map;
+  const usual = layout(map, undefined, true).lines.filter((l) => l.usual);
+  assert.ok(usual.length > 0 && usual.every((l) => l.count > map.orders / 2));
+  assert.ok(usual.some((l) => l.id === "Create Order > Approve Order"));
 });

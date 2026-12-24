@@ -67,6 +67,71 @@ export function tell(events: RunEvent[]): Story {
   return story;
 }
 
+type StageId = "log" | "ask" | "check" | "critic" | "fix" | "trial" | "you" | "after";
+
+export interface Stage {
+  id: StageId;
+  name: string;
+  state: "done" | "now" | "todo" | "skipped";
+}
+
+/** The stops of a run, and the event that completes each of them. */
+const STAGES: [id: StageId, name: string, done: RunEvent["type"]][] = [
+  ["log", "Check the log", "detected"],
+  ["ask", "Investigate", "finding"],
+  ["check", "Check the evidence", "evidence_confirmed"],
+  ["critic", "Critic", "verdict"],
+  ["fix", "Design a fix", "designed"],
+  ["trial", "Try on a copy", "tried"],
+  ["you", "Your decision", "decided"],
+  ["after", "Next period", "verified"],
+];
+
+function stageAfter(event: RunEvent, finding: Finding | undefined): StageId | undefined {
+  switch (event.type) {
+    case "detected":
+    case "evidence":
+    case "tool_failed":
+    case "evidence_rejected":
+      return "ask";
+    case "finding":
+      return "check";
+    case "evidence_confirmed":
+      return "critic";
+    case "verdict":
+      if (!event.payload.agrees) return "ask";
+      return finding?.conclusion === "root_cause" ? "fix" : undefined;
+    case "designed":
+      return "trial";
+    case "tried":
+    case "approval_requested":
+      return "you";
+    case "decided":
+      return event.payload.approved ? "after" : "fix";
+    case "applied":
+      return "after";
+    default:
+      return undefined;
+  }
+}
+
+/** How far a run has come. Without a person to decide (your own log), there are no fixes. */
+export function stages(events: RunEvent[], status: Status, canFix: boolean): Stage[] {
+  const { detected, finding } = tell(events);
+  const rules = detected?.model.startsWith("rules") ?? false;
+  const route = STAGES.filter(([id]) =>
+    !(rules && id === "critic") && (canFix || !["fix", "trial", "you", "after"].includes(id)));
+  const over = status === "finished" || status === "failed" || status === "interrupted";
+  const last = events.at(-1);
+  const next = !over && last ? stageAfter(last, finding) : undefined;
+  const now = route.findIndex(([id]) => id === (rules && next === "critic" ? "fix" : next));
+  const seen = new Set(events.map((e) => e.type));
+  return route.map(([id, name, done], i) => ({
+    id, name,
+    state: i === now ? "now" : seen.has(done) && (now < 0 || i < now) ? "done" : over ? "skipped" : "todo",
+  }));
+}
+
 /** What a live run is doing, judging by its last event. `over` means no more events will come. */
 export function statusOf(events: RunEvent[], over: boolean): Status {
   const last = events.at(-1)?.type;

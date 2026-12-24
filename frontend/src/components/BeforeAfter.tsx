@@ -1,3 +1,4 @@
+import { ArrowRight } from "lucide-react";
 import type { Measure } from "../lib/types.ts";
 import { problemName } from "../lib/words.ts";
 
@@ -14,7 +15,7 @@ export function BeforeAfter({ kind, before, after, problem }: Props) {
   const most = Math.max(1, ...problems.flatMap((p) => [before[p]!, after[p]!])) * 1.12;
   const names = kind === "trial" ? ["Without the fix", "With the fix"] : ["This period", "Next period, fix in force"];
   return (
-    <section className="card compare" aria-labelledby="compare-title">
+    <section className="compare" aria-labelledby="compare-title">
       <header>
         <h2 id="compare-title">{kind === "trial" ? "Tried on a copy" : "After the fix"}</h2>
         <p className="legend">
@@ -23,6 +24,14 @@ export function BeforeAfter({ kind, before, after, problem }: Props) {
         </p>
       </header>
       <p className="hint">Affected orders out of {before.orders!.toLocaleString("en-US")}. Effects are simulated.</p>
+      {problem && before[problem] !== undefined && (
+        <p className="headline">
+          <strong>{before[problem]}</strong>
+          <ArrowRight size={26} aria-label="then" />
+          <strong className="now">{after[problem]}</strong>
+          <span>{problemName(problem)}</span>
+        </p>
+      )}
       <div className="pairs">
         {problems.map((p) => (
           <div className="pair" key={p} title={`${names[0]}: ${before[p]}. ${names[1]}: ${after[p]}.`}>
