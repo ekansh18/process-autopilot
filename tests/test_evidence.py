@@ -39,6 +39,18 @@ EVIDENCE = {
 CAUSE = {"approver": "Approver B", "amount_band": "high"}
 
 
+def notes(evidence_id, where, texts=("Later date confirmed, 45 days.",)):
+    return {
+        "evidence_id": evidence_id, "tool": "read_notes",
+        "args": {"problem": "late_payment", "where": where},
+        "data": {"orders": 72, "orders_with_note": len(texts),
+                 "notes": [{"note": t, "orders": 1} for t in texts]},
+    }  # fmt: skip
+
+
+EVIDENCE["E4"] = notes("E4", CAUSE)
+
+
 def finding(statement="64% of these orders are late", evidence="E2", **changes):
     return Finding(
         **{
@@ -111,6 +123,30 @@ def test_evidence_about_another_problem_does_not_count():
     assert any("cause" in p for p in problems)
 
 
+def test_the_notes_of_exactly_that_group_must_have_been_read():
+    unread = {k: v for k, v in EVIDENCE.items() if k != "E4"}
+    assert any("read_notes" in p for p in check_finding(finding(), unread))
+    elsewhere = unread | {"E5": notes("E5", {"approver": "Approver B"})}
+    assert any("read_notes" in p for p in check_finding(finding(), elsewhere))
+
+
+def allowed(*claims):
+    return finding(conclusion="allowed", claims=[
+        {"statement": s, "evidence_id": e} for s, e in claims])  # fmt: skip
+
+
+def test_allowed_must_cite_the_notes():
+    group = ("64% are late", "E2")
+    assert check_finding(allowed(group, ("45 days were agreed", "E4")), EVIDENCE) == []
+    assert any("notes" in p for p in check_finding(allowed(group), EVIDENCE))
+
+
+def test_allowed_is_impossible_without_any_note():
+    silent = EVIDENCE | {"E4": notes("E4", CAUSE, texts=())}
+    result = allowed(("64% are late", "E2"), ("It was agreed", "E4"))
+    assert any("notes" in p for p in check_finding(result, silent))
+
+
 def test_no_single_cause_needs_a_comparison():
     base = {"conclusion": "no_single_cause", "problem": None, "cause": {}}
     assert check_finding(finding("Rates differ little", **base), EVIDENCE) == []
@@ -126,6 +162,7 @@ def test_no_single_cause_needs_a_comparison():
         {"claims": []},
         {"cause": {"colour": "red"}},
         {"conclusion": "no_single_cause"},  # but a cause is still given
+        {"conclusion": "allowed", "cause": {}},
     ],
 )
 def test_contradictory_findings_are_invalid(changes):

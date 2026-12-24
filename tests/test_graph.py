@@ -16,6 +16,10 @@ from autopilot.sim.scenarios import DEV_SCENARIOS
 
 PAIR = {"problem": "paid_before_receipt", "dimensions": ["supplier", "priority"]}
 CAUSE = {"supplier": "Nordwind Metall", "priority": "rush"}
+LOOK = [  # E4 and E5
+    ("compare_groups", PAIR),
+    ("read_notes", {"problem": "paid_before_receipt", "where": CAUSE}),
+]
 FIX = ("require_goods_receipt", {"scope": CAUSE, "rationale": "Wait for the goods."})
 AGREE = ("submit_verdict", {"agrees": True, "reason": "Clear."})
 DISAGREE = ("submit_verdict", {"agrees": False, "reason": "Check channel.", "missing_check": "x"})
@@ -104,7 +108,7 @@ def types(events):
 
 
 def test_happy_path_applies_only_after_approval(erp):
-    model = Script(("compare_groups", PAIR), finding("64% are paid early"), AGREE, FIX)
+    model = Script(LOOK, finding("64% are paid early"), AGREE, FIX)
     paused, events = play(erp, model)
     assert paused["outcome"] is None
     assert paused["proposal"]["change"]["scope"] == CAUSE
@@ -112,7 +116,7 @@ def test_happy_path_applies_only_after_approval(erp):
     trial = paused["proposal"]["trial"]
     assert trial["after"]["paid_before_receipt"] < 0.3 * trial["before"]["paid_before_receipt"]
 
-    model = Script(("compare_groups", PAIR), finding("64% are paid early"), AGREE, FIX)
+    model = Script(LOOK, finding("64% are paid early"), AGREE, FIX)
     done, events = play(erp, model, approve)
     assert done["outcome"] == "applied"
     assert done["llm_calls"] == 4
@@ -123,7 +127,7 @@ def test_happy_path_applies_only_after_approval(erp):
 
 
 def test_a_paused_run_survives_a_restart_and_applies_once(erp, tmp_path):
-    model = Script(("compare_groups", PAIR), finding(), AGREE, FIX)
+    model = Script(LOOK, finding(), AGREE, FIX)
     done, events = play(erp, model, approve, db=str(tmp_path / "runs.sqlite"))
     assert done["outcome"] == "applied"
     assert types(events).count("applied") == 1
@@ -131,7 +135,7 @@ def test_a_paused_run_survives_a_restart_and_applies_once(erp, tmp_path):
 
 
 def test_approving_a_different_fix_is_refused_and_the_run_stays_paused(erp):
-    model = Script(("compare_groups", PAIR), finding(), AGREE, FIX)
+    model = Script(LOOK, finding(), AGREE, FIX)
 
     async def main():
         pilot = Autopilot(erp, model, EventLog("test"))
@@ -145,7 +149,7 @@ def test_approving_a_different_fix_is_refused_and_the_run_stays_paused(erp):
 
 def test_rejection_with_a_comment_leads_to_one_redesign(erp):
     wider = ("require_goods_receipt", {"scope": {"supplier": CAUSE["supplier"]}, "rationale": "All."})
-    model = Script(("compare_groups", PAIR), finding(), AGREE, FIX, wider)
+    model = Script(LOOK, finding(), AGREE, FIX, wider)
     done, events = play(erp, model, reject("Cover all their orders"), approve)
     assert done["outcome"] == "applied"
     assert "Cover all their orders" in model.asked[-1][0][-1].content
@@ -153,7 +157,7 @@ def test_rejection_with_a_comment_leads_to_one_redesign(erp):
 
 
 def test_second_rejection_ends_the_run_with_nothing_applied(erp):
-    model = Script(("compare_groups", PAIR), finding(), AGREE, FIX, FIX)
+    model = Script(LOOK, finding(), AGREE, FIX, FIX)
     done, events = play(erp, model, reject("no"), reject("still no"))
     assert done["outcome"] == "rejected"
     assert "applied" not in types(events)
@@ -161,7 +165,7 @@ def test_second_rejection_ends_the_run_with_nothing_applied(erp):
 
 
 def test_an_invented_number_is_sent_back_with_the_reason(erp):
-    model = Script(("compare_groups", PAIR), finding("91% are early"), finding(), AGREE, FIX)
+    model = Script(LOOK, finding("91% are early"), finding(), AGREE, FIX)
     paused, events = play(erp, model)
     assert paused["proposal"]
     assert "evidence_rejected" in types(events)
@@ -171,13 +175,13 @@ def test_an_invented_number_is_sent_back_with_the_reason(erp):
 
 def test_a_finding_that_never_holds_ends_as_inconclusive(erp):
     bad = finding("91% are early")
-    done, _ = play(erp, Script(("compare_groups", PAIR), bad, bad, bad))
+    done, _ = play(erp, Script(LOOK, bad, bad, bad))
     assert done["outcome"] == "inconclusive"
     assert done["proposal"] is None
 
 
 def test_critic_can_send_back_once_and_the_person_sees_lasting_doubt(erp):
-    model = Script(("compare_groups", PAIR), finding(), DISAGREE, finding(), DISAGREE, FIX)
+    model = Script(LOOK, finding(), DISAGREE, finding(), DISAGREE, FIX)
     paused, events = play(erp, model)
     assert types(events).count("verdict") == 2
     assert "Check channel." in model.asked[3][0][-1].content
@@ -185,9 +189,26 @@ def test_critic_can_send_back_once_and_the_person_sees_lasting_doubt(erp):
 
 
 def test_no_single_cause_ends_without_a_fix(erp):
-    done, events = play(erp, Script(("compare_groups", PAIR), NO_CAUSE, AGREE))
+    done, events = play(erp, Script(LOOK, NO_CAUSE, AGREE))
     assert done["outcome"] == "no_single_cause"
     assert "approval_requested" not in types(events)
+
+
+def test_an_allowed_pattern_ends_without_a_fix(erp):
+    allowed = finding(conclusion="allowed")
+    allowed[1]["claims"].append({"statement": "It was agreed", "evidence_id": "E5"})
+    model = Script(LOOK, allowed, AGREE)
+    done, events = play(erp, model)
+    assert done["outcome"] == "allowed"
+    assert "approval_requested" not in types(events)
+    assert "read_notes" in model.asked[2][0][-1].content  # the critic sees the notes
+
+
+def test_the_critic_sees_the_notes_even_if_they_were_not_cited(erp):
+    model = Script(LOOK, finding(), AGREE, FIX)
+    play(erp, model)
+    cited = model.asked[2][0][-1].content.split("<all_questions_asked>")[0]
+    assert '"read_notes"' in cited
 
 
 def test_mistakes_in_tool_use_are_explained_to_the_model(erp):
@@ -195,7 +216,7 @@ def test_mistakes_in_tool_use_are_explained_to_the_model(erp):
         [("compare_groups", {"problem": "theft", "dimensions": ["supplier"]}), ("hack", {})],
         "I think it is the supplier.",
         ("submit_finding", {"conclusion": "root_cause"}),
-        [("compare_groups", PAIR), finding()],
+        [*LOOK, finding()],
         finding(),
         AGREE,
         FIX,
@@ -223,7 +244,7 @@ def test_last_investigation_turn_must_submit(erp):
 
 
 def test_each_agent_gets_only_its_own_tools(erp):
-    model = Script(("compare_groups", PAIR), finding(), AGREE, FIX)
+    model = Script(LOOK, finding(), AGREE, FIX)
     play(erp, model)
     _, tools, _ = zip(*model.asked)
     assert "submit_finding" in tools[0] and "require_goods_receipt" not in tools[0]
@@ -233,19 +254,19 @@ def test_each_agent_gets_only_its_own_tools(erp):
 
 def test_an_invalid_fix_gets_one_correction(erp):
     bad = ("reassign_approvers", {"amount_band": "high", "approvers": ["Nobody"], "rationale": "x"})
-    paused, _ = play(erp, Script(("compare_groups", PAIR), finding(), AGREE, bad, FIX))
+    paused, _ = play(erp, Script(LOOK, finding(), AGREE, bad, FIX))
     assert paused["proposal"]["change"]["type"] == "require_goods_receipt"
-    done, _ = play(erp, Script(("compare_groups", PAIR), finding(), AGREE, bad, bad))
+    done, _ = play(erp, Script(LOOK, finding(), AGREE, bad, bad))
     assert done["outcome"] == "inconclusive"
 
 
 def test_quota_error_reaches_the_caller(erp):
     with pytest.raises(QuotaReached):
-        play(erp, Script(("compare_groups", PAIR), QuotaReached("limit")))
+        play(erp, Script(LOOK, QuotaReached("limit")))
 
 
 def test_models_and_events_never_see_the_planted_problem(erp):
-    model = Script(("compare_groups", PAIR), finding(), AGREE, FIX)
+    model = Script(LOOK, finding(), AGREE, FIX)
     _, events = play(erp, model, approve)
     seen = " ".join(m.text for messages, _, _ in model.asked for m in messages)
     seen += " ".join(json.dumps(e.payload) for e in events)
@@ -253,8 +274,11 @@ def test_models_and_events_never_see_the_planted_problem(erp):
         assert f'"{word}"' not in seen and f" {word} " not in seen
 
 
-@pytest.mark.parametrize("scenario", DEV_SCENARIOS.values(), ids=lambda s: s.id)
-def test_every_dev_scenario_runs_end_to_end_offline(scenario):
+BASIC = [s for s in DEV_SCENARIOS.values() if s.level == "basic"]
+
+
+@pytest.mark.parametrize("scenario", BASIC, ids=lambda s: s.id)
+def test_every_basic_dev_scenario_runs_end_to_end_offline(scenario):
     state, _ = play(ErpControl(scenario), RulesModel())
     if scenario.fault is None:
         assert state["outcome"] == "no_single_cause"

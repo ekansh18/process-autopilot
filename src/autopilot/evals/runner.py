@@ -28,7 +28,8 @@ SINGLE_PROMPT = f"""You investigate why something goes wrong in a company proces
 
 Below is a summary of the event log. Decide whether one group of orders explains a problem. A cause
 may combine two dimensions. A few problems happen by chance everywhere; if nothing clearly stands
-out, the right conclusion is no_single_cause. Answer once by calling submit_finding."""
+out, the right conclusion is no_single_cause. If the notes show that the pattern was agreed, and
+nothing else is wrong, the right conclusion is allowed. Answer once by calling submit_finding."""
 
 
 async def with_agents(erp: ErpControl, model: Model) -> Answer:
@@ -50,6 +51,7 @@ async def with_single_prompt(erp: ErpControl, model: Model) -> Answer:
     toolbox = Toolbox(erp.observe(Policy()), Policy())
     answers = [toolbox.describe_log(), toolbox.list_deviations(), toolbox.get_policy()]
     answers += [toolbox.compare_groups(p, [d]) for p in PROBLEM_KINDS for d in DIMENSIONS]
+    answers += [toolbox.read_notes(p) for p in PROBLEM_KINDS]
     summary = "\n".join(prompts.tag("answer", a) for a in answers)
     reply = await model.ask(
         [SystemMessage(SINGLE_PROMPT), HumanMessage(summary)],

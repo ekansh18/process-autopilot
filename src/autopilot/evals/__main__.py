@@ -3,6 +3,7 @@
   python -m autopilot.evals --system rules             offline
   python -m autopilot.evals --system agents            model from .env; continues if run again
   python -m autopilot.evals --table                    show results so far, run nothing
+  python -m autopilot.evals --catalog                  rewrite docs/scenarios.md
 """
 
 import argparse
@@ -12,6 +13,7 @@ import sys
 
 from autopilot.agents.llm import ChatModel, ModelUnavailable
 from autopilot.agents.rules import RulesModel
+from autopilot.evals.catalog import catalog
 from autopilot.evals.runner import SYSTEMS, load, run_all
 from autopilot.evals.table import table
 from autopilot.settings import ROOT, Settings
@@ -28,7 +30,11 @@ def main() -> None:
     parser.add_argument("--split", choices=SPLITS, default="dev")
     parser.add_argument("--only", nargs="+", metavar="ID", help="just these scenarios")
     parser.add_argument("--table", action="store_true")
+    parser.add_argument("--catalog", action="store_true")
     args = parser.parse_args()
+    if args.catalog:
+        (ROOT / "docs" / "scenarios.md").write_text(catalog())
+        return
     folder, scenarios = ROOT / "data" / "evals" / args.split, SPLITS[args.split]
     stopped = None
     if not args.table:
@@ -38,7 +44,10 @@ def main() -> None:
         path = folder / f"{args.system}--{slug}.jsonl"
         stopped = asyncio.run(run_all(chosen, args.system, model, path))
     results = {p.stem.replace("--", ", "): load(p) for p in sorted(folder.glob("*.jsonl"))}
-    print(f"{args.split} scenarios\n\n{table(results, len(scenarios))}")
+    for level in ("basic", "hard"):
+        ids = {s.id for s in scenarios.values() if s.level == level}
+        part = {name: [r for r in rows if r["scenario"] in ids] for name, rows in results.items()}
+        print(f"{args.split}, {level} scenarios\n\n{table(part, len(ids))}\n")
     if stopped:
         sys.exit(f"\nStopped: {stopped} Finished scenarios are saved. Run again to continue.")
 

@@ -1,7 +1,8 @@
 """A stand-in without any AI: fixed rules behind the same interface as a language model.
 
-It lets the whole loop run offline. It is also a baseline: it compares every pair of dimensions
-and picks the most unusual group, so a language model has to beat it to be worth using.
+It lets the whole loop run offline. It is also a baseline: it checks all three problems,
+compares every pair of dimensions for the most suspicious one, and picks the most unusual group. A
+language model has to beat it to be worth using. It can't read notes.
 """
 
 import json
@@ -11,7 +12,7 @@ from itertools import combinations
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from autopilot.domain import DIMENSIONS
+from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
 
 UNUSUAL = 8.0  # standard deviations above the average rate
 
@@ -30,20 +31,20 @@ class RulesModel:
     def _investigate(self, messages) -> AIMessage:
         answers = [json.loads(m.content) for m in messages if isinstance(m, ToolMessage)
                    and m.content.startswith("{")]  # fmt: skip
-        listed = [a for a in answers if a.get("tool") == "list_deviations"]
         compared = [a for a in answers if a.get("tool") == "compare_groups"]
-        if not listed:
-            return _calls(("list_deviations", {}))
-        problem = max(listed[0]["data"]["problems"], key=lambda p: p["orders"])["problem"]
-        if not compared:
-            groupings = [[d] for d in DIMENSIONS] + [list(p) for p in combinations(DIMENSIONS, 2)]
-            return _calls(
-                *(("compare_groups", {"problem": problem, "dimensions": g}) for g in groupings)
-            )
-        score, group, answer = max(
-            ((_unusual(g, a["data"]["rate"]), g, a) for a in compared for g in a["data"]["groups"]),
-            key=lambda item: item[0],
-        )
+        single = [a for a in compared if len(a["args"]["dimensions"]) == 1]
+        if not single:
+            return _calls(*(_compare(p, [d]) for p in PROBLEM_KINDS for d in DIMENSIONS))
+        if len(single) == len(compared):
+            _, _, best = _most_unusual(single)
+            pairs = combinations(DIMENSIONS, 2)
+            return _calls(*(_compare(best["args"]["problem"], list(p)) for p in pairs))
+        score, group, answer = _most_unusual(compared)
+        problem = answer["args"]["problem"]
+        cause = {d: group[d] for d in answer["args"]["dimensions"]}
+        if score >= UNUSUAL and not any(a.get("tool") == "read_notes" for a in answers):
+            # Required by the evidence check. These rules can't understand the notes.
+            return _calls(("read_notes", {"problem": problem, "where": cause}))
         fact = f"{group['violations']} of {group['orders']} orders in the most unusual group."
         finding = {
             "conclusion": "no_single_cause",
@@ -51,7 +52,6 @@ class RulesModel:
             "claims": [{"statement": fact, "evidence_id": answer["evidence_id"]}],
         }
         if score >= UNUSUAL:
-            cause = {d: group[d] for d in answer["args"]["dimensions"]}
             finding |= {
                 "conclusion": "root_cause",
                 "problem": problem,
@@ -71,6 +71,17 @@ class RulesModel:
         others = [a for a in policy["approvers"][band] if a != cause.get("approver")]
         change = {"amount_band": band, "approvers": others, "rationale": reason}
         return _calls(("reassign_approvers", change))
+
+
+def _compare(problem: str, dimensions: list[str]) -> tuple[str, dict]:
+    return "compare_groups", {"problem": problem, "dimensions": dimensions}
+
+
+def _most_unusual(answers: list[dict]) -> tuple[float, dict, dict]:
+    return max(
+        ((_unusual(g, a["data"]["rate"]), g, a) for a in answers for g in a["data"]["groups"]),
+        key=lambda item: item[0],
+    )
 
 
 def _unusual(group: dict, average: float) -> float:

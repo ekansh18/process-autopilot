@@ -41,11 +41,11 @@ from autopilot.sim.policy import (
     RequireGoodsReceipt,
 )
 
-FIRST_VISIT_CALLS = 5  # model requests for the first investigation
+FIRST_VISIT_CALLS = 7  # model requests for the first investigation
 LATER_VISIT_CALLS = 3  # and for each time it is sent back
 MAX_CRITIC_ROUNDS = 2
 MAX_DESIGNS = 2
-MAX_TOOL_CALLS = 30
+MAX_TOOL_CALLS = 45
 COMMENT_LIMIT = 500
 
 CHANGE = TypeAdapter(PolicyChange)
@@ -239,7 +239,9 @@ class Autopilot:
         cited = {c["evidence_id"] for c in finding["claims"]}
         asked = [{k: e[k] for k in ("evidence_id", "tool", "args")} for e in
                  state["evidence"].values()]  # fmt: skip
-        overview = [e for e in state["evidence"].values() if e["tool"] == "list_deviations"]
+        overview = [
+            e for e in state["evidence"].values() if e["tool"] in ("list_deviations", "read_notes")
+        ]
         shown = [e for e in state["evidence"].values() if e["evidence_id"] in cited or e in overview]
         verdict, calls = await self._hand_over(
             "submit_verdict",
@@ -269,8 +271,8 @@ class Autopilot:
             )
             note += "\nCheck whether they are right, then submit your final finding."
             return update | {"messages": [*state["messages"], HumanMessage(note)]}
-        if finding["conclusion"] == "no_single_cause":
-            return update | self._end("critique", "no_single_cause", finding["summary"])
+        if finding["conclusion"] != "root_cause":
+            return update | self._end("critique", finding["conclusion"], finding["summary"])
         return update
 
     async def design(self, state: State) -> State:

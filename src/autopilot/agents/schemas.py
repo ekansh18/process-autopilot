@@ -19,11 +19,13 @@ class Claim(_Strict):
 class Finding(_Strict):
     """The investigator's conclusion."""
 
-    conclusion: Literal["root_cause", "no_single_cause"] = Field(
-        description="no_single_cause if no problem is clearly concentrated in one group."
+    conclusion: Literal["root_cause", "allowed", "no_single_cause"] = Field(
+        description="root_cause: one group explains a real problem. allowed: one group stands out, "
+        "but its notes show this was agreed, and nothing else is wrong. no_single_cause: no "
+        "problem is clearly concentrated in one group."
     )
     problem: ProblemKind | None = Field(
-        default=None, description="The problem explained. Leave out for no_single_cause."
+        default=None, description="The problem it is about. Leave out for no_single_cause."
     )
     cause: Scope = Field(
         default=Scope(),
@@ -36,8 +38,8 @@ class Finding(_Strict):
     @model_validator(mode="after")
     def _consistent(self) -> "Finding":
         has_cause = bool(self.cause.as_dict())
-        if self.conclusion == "root_cause" and not (has_cause and self.problem):
-            raise ValueError("root_cause needs both a problem and a cause.")
+        if self.conclusion != "no_single_cause" and not (has_cause and self.problem):
+            raise ValueError(f"{self.conclusion} needs both a problem and a cause.")
         if self.conclusion == "no_single_cause" and (has_cause or self.problem):
             raise ValueError("no_single_cause must not name a problem or cause.")
         return self

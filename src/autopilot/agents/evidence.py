@@ -33,7 +33,21 @@ def check_finding(finding: Finding, evidence: Mapping[str, dict]) -> list[str]:
             f"No cited compare_groups answer shows {finding.problem} for exactly the cause "
             f"{finding.cause.as_dict()} with enough orders. Compare those dimensions and cite it."
         )
+    if finding.conclusion != "no_single_cause":
+        problems += _check_notes(finding, evidence, cited)
     return problems
+
+
+def _check_notes(finding: Finding, evidence: Mapping[str, dict], cited: Mapping) -> list[str]:
+    """Blaming or excusing a group both need a look at what people wrote about it."""
+    group = {"problem": finding.problem, "where": finding.cause.as_dict()}
+    read = [e for e in evidence.values() if e["tool"] == "read_notes" and e["args"] == group]
+    if not read:
+        return [f"Call read_notes with exactly {group} before you conclude."]
+    if finding.conclusion == "allowed":
+        if not any(e["evidence_id"] in cited and e["data"]["notes"] for e in read):
+            return ["allowed is only possible if you cite notes of this group that show it."]
+    return []
 
 
 def _supports(answer: dict, finding: Finding) -> bool:
@@ -65,6 +79,9 @@ def _is_known(match: re.Match, known: list[float]) -> bool:
 def _numbers(value) -> Iterator[float]:
     if isinstance(value, bool):
         return
+    if isinstance(value, Mapping) and isinstance(value.get("note"), str):
+        for match in NUMBER.finditer(value["note"]):  # so that notes can be quoted
+            yield float(match.group(1).rstrip(",").replace(",", ""))
     if isinstance(value, (int, float)):
         yield float(value)
     elif isinstance(value, Mapping):

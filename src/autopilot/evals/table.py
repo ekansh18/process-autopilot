@@ -12,13 +12,12 @@ def table(results: dict[str, list[dict]], expected: int) -> str:
     for name, rows in results.items():
         if not rows:
             continue
-        clean = [r for r in rows if r["right_problem"] is None]
         cells = (
             name,
             _count(rows, "correct"),
             _count(rows, "right_problem"),
             _count(rows, "fix_works"),
-            f"{sum(r['false_alarm'] for r in clean)} of {len(clean)}",
+            _count(rows, "false_alarm"),
             f"{sum(r['requests'] for r in rows) / len(rows):.1f}",
             f"{sum(r['seconds'] for r in rows) / len(rows):.0f}",
             str(sum(r["rejected_claims"] for r in rows)),

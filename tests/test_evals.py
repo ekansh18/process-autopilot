@@ -6,9 +6,11 @@ from langchain_core.messages import AIMessage
 
 from autopilot.agents.llm import ModelUnavailable, QuotaReached
 from autopilot.agents.rules import RulesModel
+from autopilot.evals.catalog import catalog
 from autopilot.evals.runner import SYSTEMS, load, run_all
 from autopilot.evals.scoring import score
 from autopilot.evals.table import table
+from autopilot.settings import ROOT
 from autopilot.sim.scenarios import DEV_SCENARIOS
 
 S01, CLEAN = DEV_SCENARIOS["s01"], DEV_SCENARIOS["s04"]
@@ -29,7 +31,7 @@ NO_CAUSE = {"conclusion": "no_single_cause", "cause": {}}
 def test_exact_cause_and_matching_fix():
     result = score(S01, finding(), receipt(CAUSE))
     assert result == {
-        "correct": True, "right_problem": True, "false_alarm": False,
+        "correct": True, "right_problem": True, "false_alarm": None,
         "fix_works": True, "fix_removed": result["fix_removed"],
     }  # fmt: skip
     assert result["fix_removed"] >= 0.8
@@ -60,6 +62,25 @@ def test_clean_scenarios():
     alarm = score(CLEAN, finding(), receipt(CAUSE))
     assert (alarm["correct"], alarm["false_alarm"]) == (False, True)
     assert score(CLEAN, None, None)["correct"] is False
+
+
+def test_allowed_patterns():
+    s09, s10 = DEV_SCENARIOS["s09"], DEV_SCENARIOS["s10"]
+    group = {"problem": s09.allowed.kind, "cause": s09.allowed.cause.as_dict()}
+    assert score(s09, {"conclusion": "allowed", **group}, None) == {
+        "correct": True, "right_problem": True, "false_alarm": False,
+        "fix_works": None, "fix_removed": None,
+    }  # fmt: skip
+    blamed = score(s09, {"conclusion": "root_cause", **group}, None)
+    assert (blamed["correct"], blamed["false_alarm"]) == (False, True)
+    assert not score(s09, NO_CAUSE, None)["correct"]
+
+    group = {"problem": s10.allowed.kind, "cause": s10.allowed.cause.as_dict()}
+    real = {"problem": s10.fault.kind, "cause": s10.fault.cause.as_dict()}
+    assert score(s10, {"conclusion": "root_cause", **real}, None)["correct"]
+    assert score(s10, {"conclusion": "root_cause", **real}, None)["false_alarm"] is False
+    assert not score(s10, {"conclusion": "allowed", **group}, None)["correct"]
+    assert score(s10, {"conclusion": "root_cause", **group}, None)["false_alarm"] is True
 
 
 def test_fixes_that_miss_the_cause_do_not_work():
@@ -95,7 +116,7 @@ def go(scenarios, model, path, system="agents"):
 def test_stops_cleanly_at_a_limit_and_continues_later(tmp_path, error):
     path = tmp_path / "r.jsonl"
     two = [S01, CLEAN]
-    stopped = go(two, Limited(7, error), path)  # s01 needs 5 requests, s04 needs 4
+    stopped = go(two, Limited(8, error), path)  # s01 needs 6 requests, s04 needs 4
     assert "limit" in stopped or "down" in stopped
     assert [r["scenario"] for r in load(path)] == ["s01"]
     before = path.read_text()
@@ -110,7 +131,7 @@ def test_a_result_records_what_the_table_needs(tmp_path):
     (row,) = load(path)
     assert row["correct"] and row["fix_works"]
     assert row["model"] == "rules (no AI)"
-    assert row["requests"] == 5 and row["seconds"] >= 0
+    assert row["requests"] == 6 and row["seconds"] >= 0
     assert row["outcome"] == "proposed" and row["rejected_claims"] == 0
 
 
@@ -148,7 +169,7 @@ def test_single_prompt_baseline_gets_one_request_and_no_tools(tmp_path):
 def test_table_counts_and_shows_unfinished_runs():
     def row(scenario, correct, clean=False, **extra):
         return {
-            "scenario": scenario, "correct": correct, "false_alarm": clean and not correct,
+            "scenario": scenario, "correct": correct, "false_alarm": not correct if clean else None,
             "right_problem": None if clean else correct, "fix_works": None if clean else correct,
             "requests": 5, "seconds": 2.0, "rejected_claims": 0, **extra,
         }  # fmt: skip
@@ -161,3 +182,7 @@ def test_table_counts_and_shows_unfinished_runs():
 def test_systems():
     assert set(SYSTEMS) == {"agents", "single-prompt", "rules"}
     assert json.dumps(sorted(SYSTEMS))
+
+
+def test_the_scenario_catalogue_is_up_to_date():
+    assert (ROOT / "docs" / "scenarios.md").read_text() == catalog()
