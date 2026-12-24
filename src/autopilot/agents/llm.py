@@ -12,7 +12,7 @@ from autopilot.settings import Settings
 
 RETRY_WAITS = (5, 15, 30)  # seconds; each retry is another request
 LONGEST_WAIT = 60
-TIMEOUT = 120
+TIMEOUT = 300  # some models think for minutes before they answer
 
 
 class ModelUnavailable(RuntimeError):

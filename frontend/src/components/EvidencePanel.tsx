@@ -1,8 +1,7 @@
-import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
 import type { Evidence, Group, ProblemCount, ProcessMap } from "../lib/types.ts";
 import { groupName, number, percent, plain, problemName, question, sentence } from "../lib/words.ts";
 import { RateBars, type Bar } from "./Bars.tsx";
+import { Panel } from "./Panel.tsx";
 
 interface Row {
   orders: number;
@@ -22,30 +21,14 @@ const bar = (label: string, row: Row): Bar => ({
 
 /** The tool answer behind a claim, exactly as the agent received it. */
 export function EvidencePanel({ evidence, onClose }: { evidence: Evidence; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   return (
-    <dialog
-      ref={dialog} className="panel" aria-labelledby="evidence-title" onClose={onClose}
-      onClick={(e) => e.target === dialog.current && dialog.current?.close()}
-    >
-      <div>
-        <header>
-          <p className="chip still">{evidence.evidence_id}</p>
-          <button type="button" className="quiet icon" onClick={() => dialog.current?.close()} aria-label="Close">
-            <X size={18} />
-          </button>
-        </header>
-        <h2 id="evidence-title">{question(evidence)}</h2>
-        <Answer evidence={evidence} />
-        <details className="as-table">
-          <summary>Show the raw answer</summary>
-          <pre>{JSON.stringify({ tool: evidence.tool, args: evidence.args, data: evidence.data }, null, 2)}</pre>
-        </details>
-      </div>
-    </dialog>
+    <Panel title={question(evidence)} onClose={onClose}>
+      <Answer evidence={evidence} />
+      <details className="as-table">
+        <summary>Show the raw answer ({evidence.evidence_id})</summary>
+        <pre>{JSON.stringify({ tool: evidence.tool, args: evidence.args, data: evidence.data }, null, 2)}</pre>
+      </details>
+    </Panel>
   );
 }
 

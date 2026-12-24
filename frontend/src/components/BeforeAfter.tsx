@@ -1,3 +1,4 @@
+import { ArrowRight } from "lucide-react";
 import type { Measure } from "../lib/types.ts";
 import { problemName } from "../lib/words.ts";
 
@@ -12,17 +13,25 @@ export function BeforeAfter({ kind, before, after, problem }: Props) {
   const problems = Object.keys(before).filter((k) => k !== "orders" && k !== "mean_days_to_pay");
   problems.sort((a, b) => Number(b === problem) - Number(a === problem));
   const most = Math.max(1, ...problems.flatMap((p) => [before[p]!, after[p]!])) * 1.12;
-  const names = kind === "trial" ? ["Without the fix", "With the fix"] : ["This period", "Next period, fix in force"];
+  const names = kind === "trial" ? ["Without the rule", "With the rule"] : ["These six months", "Next six months, rule in force"];
   return (
-    <section className="card compare" aria-labelledby="compare-title">
+    <section className="compare" aria-labelledby="compare-title">
       <header>
-        <h2 id="compare-title">{kind === "trial" ? "Tried on a copy" : "After the fix"}</h2>
+        <h2 id="compare-title">{kind === "trial" ? "Test result" : "After the rule was applied"}</h2>
         <p className="legend">
           <span><i className="key calm" />{names[0]}</span>
           <span><i className="key fix" />{names[1]}</span>
         </p>
       </header>
-      <p className="hint">Affected orders out of {before.orders!.toLocaleString("en-US")}. Effects are simulated.</p>
+      <p className="hint">Affected orders out of {before.orders!.toLocaleString("en-US")}. The effect is simulated.</p>
+      {problem && before[problem] !== undefined && (
+        <p className="headline">
+          <strong>{before[problem]}</strong>
+          <ArrowRight size={26} aria-label="then" />
+          <strong className="now">{after[problem]}</strong>
+          <span>{problemName(problem)}</span>
+        </p>
+      )}
       <div className="pairs">
         {problems.map((p) => (
           <div className="pair" key={p} title={`${names[0]}: ${before[p]}. ${names[1]}: ${after[p]}.`}>

@@ -12,11 +12,14 @@ from autopilot.domain import Vocabulary
 from autopilot.imports.bpmn import check_against_model
 from autopilot.imports.errors import CannotRead, ColumnsNeeded
 from autopilot.imports.files import read_log, refuse_unsafe_xml
+from autopilot.mining.analysis import MIN_GROUP
 from autopilot.mining.logs import ACTIVITY, CASE, TIME, FlatLog, Log, OrderLog
 
 MAX_EVENTS = 500_000
 MAX_DIMENSIONS = 7  # more would not fit in the agents' limited number of questions
 MAX_VALUES = 50
+RARE = "(rare values)"
+MIN_COMMON = 0.2  # share of cases that must have a common value, or the attribute is more like an ID
 SLOW = 2  # times the median duration
 
 NAMES = {  # usual column names, best first
@@ -33,6 +36,7 @@ class Imported:
     log: Log
     warnings: tuple[str, ...]
     not_used: dict[str, str]  # attribute -> why it can't be compared
+    comparable: tuple[str, ...] = ()  # all that could be compared, also beyond the limit
     object_types: tuple[str, ...] = ()
 
 
@@ -50,13 +54,15 @@ def import_log(
     table, object_types, warnings = read_log(path, name), (), []
     if isinstance(table, OCEL):
         if object_type is None and model is None and _is_purchase_to_pay(table):
-            return Imported(OrderLog(table), (), {})
+            log = OrderLog(table)
+            return Imported(log, (), {}, log.words.dimensions)
         table, object_types, chosen = _flatten(table, object_type)
         warnings.append(f"Each {chosen!r} object is one case.")
         columns = {"case": CASE, "activity": ACTIVITY, "time": TIME}
     events, dropped = _events(table, columns or {})
     warnings += dropped
-    cases, dimensions, not_used = _attributes(events)
+    cases, comparable, not_used = _attributes(events)
+    dimensions = comparable[:MAX_DIMENSIONS]
     problems, facts = _problems(events, cases, model)
     if not dimensions:
         warnings.append(
@@ -64,7 +70,7 @@ def import_log(
             "process map."
         )
     log = FlatLog(events[[CASE, ACTIVITY, TIME]], cases, Vocabulary(problems, dimensions), facts)
-    return Imported(log, tuple(warnings), not_used, object_types)
+    return Imported(log, tuple(warnings), not_used, comparable, object_types)
 
 
 # Object-centric logs
@@ -176,9 +182,10 @@ def _times(column: pd.Series) -> tuple[pd.Series, list[str]]:
 def _attributes(events: pd.DataFrame) -> tuple[pd.DataFrame, tuple[str, ...], dict[str, str]]:
     by_case = events.groupby(CASE, sort=False)
     times = by_case[TIME]
-    cases = pd.DataFrame({"days": (times.max() - times.min()) / pd.Timedelta(days=1)})
+    begun = times.min()
+    cases = pd.DataFrame({"started": begun, "days": (times.max() - begun) / pd.Timedelta(days=1)})
     cases.index.name = "order"
-    dimensions, not_used = {}, {}
+    comparable, not_used = {}, {}
     cases["note"] = None
     for column in events.columns.drop([CASE, ACTIVITY, TIME]):
         shown = column.removeprefix("case:")
@@ -195,13 +202,31 @@ def _attributes(events: pd.DataFrame) -> tuple[pd.DataFrame, tuple[str, ...], di
             continue
         first = per_case.first()
         reason, first = _grouped(first)
+        if not reason and len(first) >= 5 * MIN_GROUP and _large_groups(first) < 2:
+            reason = f"has fewer than two values with at least {MIN_GROUP} cases"
+        twin = None if reason else _same_split(first, comparable)
+        if twin:
+            reason = f"splits the cases the same way as {twin}"
         if reason:
             not_used[shown] = reason
-        elif len(dimensions) == MAX_DIMENSIONS:
-            not_used[shown] = f"only the first {MAX_DIMENSIONS} attributes are compared"
         else:
-            dimensions[_field_name(shown, dimensions)] = first
-    return cases.assign(**dimensions), tuple(dimensions), not_used
+            comparable[_field_name(shown, comparable)] = first
+    years = begun.dt.strftime("%Y")
+    if _large_groups(years) > 1 and not _same_split(years, comparable):
+        comparable[_field_name("started_year", comparable)] = years
+    return cases.assign(**comparable), tuple(comparable), not_used
+
+
+def _large_groups(values: pd.Series) -> int:
+    """Smaller groups are never judged, because they can look bad by chance."""
+    return int((values.value_counts() >= MIN_GROUP).sum())
+
+
+def _same_split(values: pd.Series, taken: dict[str, pd.Series]) -> str | None:
+    """An attribute that gives exactly the same groups, perhaps under other names. Comparing by
+    both would only repeat every answer."""
+    groups = pd.factorize(values)[0]
+    return next((n for n, v in taken.items() if (pd.factorize(v)[0] == groups).all()), None)
 
 
 def _grouped(values: pd.Series) -> tuple[str | None, pd.Series]:
@@ -214,9 +239,18 @@ def _grouped(values: pd.Series) -> tuple[str | None, pd.Series]:
         if different > 0.95 * len(values) and (numbers % 1 == 0).all() and _is_counter(numbers):
             return "looks like an ID", values
         bands = pd.qcut(numbers, 3, duplicates="drop")
+        if len(bands.cat.categories) < 2:
+            return "is nearly always the same number", values
         labels = {b: f"{b.left:g} to {b.right:g}" for b in bands.cat.categories}
+        labels[bands.cat.categories[0]] = f"up to {bands.cat.categories[0].right:g}"
+        labels[bands.cat.categories[-1]] = f"over {bands.cat.categories[-1].left:g}"
         return None, bands.map(labels).astype(object).where(numbers.notna(), "(none)")
     if different > MAX_VALUES or different > max(5, 0.5 * len(values)):
+        # Departments or budgets: a few are common, many appear once. IDs have no common value.
+        counts = values.value_counts()
+        common = counts[counts >= MIN_GROUP].index[: MAX_VALUES - 1]
+        if len(common) > 1 and counts[common].sum() >= MIN_COMMON * len(values):
+            return None, values.fillna("(none)").where(values.isin(common) | values.isna(), RARE)
         return f"has too many different values ({different:,})", values
     return None, values.fillna("(none)").astype(object)
 
@@ -237,7 +271,7 @@ def _field_name(column: str, taken) -> str:
     return unique
 
 
-_RESERVED = {"orders", "violations", "rate", "lift", "expected", "note", "days", "as_dict",
+_RESERVED = {"orders", "violations", "rate", "lift", "expected", "note", "days", "started", "as_dict",
              "could_be_chance", "share_of_violations", "small_sample", "size", "sum",
              "repeated_step", "slow_case", "off_model"}  # fmt: skip
 

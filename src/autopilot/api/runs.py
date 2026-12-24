@@ -13,24 +13,23 @@ from typing import Literal
 from autopilot.agents.events import EventLog, RunEvent
 from autopilot.agents.graph import Autopilot, LogOnly
 from autopilot.agents.llm import Model, ModelUnavailable
+from autopilot.agents.repair import RepairAgent
 from autopilot.agents.rules import RulesModel
-from autopilot.imports.build import Imported
+from autopilot.api.rules import Benches
+from autopilot.api.workspaces import NotFound, Workspaces
+from autopilot.mining.logs import Log
 from autopilot.sim.control import ApprovalMissing, ErpControl
+from autopilot.sim.limits import Task
 from autopilot.sim.policy import Policy
 from autopilot.sim.scenarios import DEV_SCENARIOS
 
-MAX_LOGS = 10
 MAX_ACTIVE = 3
-RUN_ID = re.compile(r"[A-Za-z0-9]+-(ai|rules)-[A-Za-z0-9-]+")
+RUN_ID = re.compile(r"[A-Za-z0-9]+-(ai|rules|repair)-[A-Za-z0-9-]+")
 
-Engine = Literal["ai", "rules"]
+Engine = Literal["ai", "rules", "repair"]
 Status = Literal["running", "waiting", "finished", "failed", "interrupted"]
 
 logger = logging.getLogger(__name__)
-
-
-class NotFound(LookupError):
-    pass
 
 
 class Busy(RuntimeError):
@@ -60,7 +59,9 @@ class Run:
     source: str
     engine: Engine
     log: LiveLog
-    pilot: Autopilot | None = None  # built when needed for runs from before a restart
+    problem: str | None = None  # the one a person asked about, on logs other than purchasing
+    data: Log | None = field(default=None, repr=False)  # the log as it was when the run started
+    pilot: Autopilot | RepairAgent | None = None  # built when needed for runs from before a restart
     erp: ErpControl | None = None  # only for simulated scenarios
     task: asyncio.Task | None = field(default=None, repr=False)
 
@@ -80,6 +81,7 @@ class Run:
             "id": self.id,
             "source": self.source,
             "engine": self.engine,
+            "problem": self.problem,
             "status": self.status,
             "outcome": ended,
             "started": events[0].time if events else None,
@@ -87,13 +89,20 @@ class Run:
 
 
 class Runs:
-    """Runs on simulated scenarios are kept in `folder`. Uploaded logs, and runs on them, stay in
-    memory only and are gone when the program stops."""
+    """Runs on simulated scenarios are kept in `folder`. Runs on all other logs stay in memory
+    only, like uploads, and are gone when the program stops."""
 
-    def __init__(self, folder: Path, saver, connect: Callable[[], Model]):
+    def __init__(
+        self,
+        folder: Path,
+        saver,
+        connect: Callable[[], Model],
+        workspaces: Workspaces,
+        benches: Benches,
+    ):
         self._folder, self._saver, self._connect = folder, saver, connect
+        self._workspaces, self._benches = workspaces, benches
         self._runs: dict[str, Run] = {}
-        self.logs: dict[str, tuple[str, Imported]] = {}
         for path in sorted(folder.glob("*.jsonl")):
             self._load(path)
 
@@ -106,24 +115,14 @@ class Runs:
         except ValueError:
             logger.warning("Skipped an unreadable run file: %s", path.name)
 
-    # Uploaded logs
+    # Runs
 
-    def add_log(self, name: str, imported: Imported) -> str:
-        while len(self.logs) >= MAX_LOGS:
-            del self.logs[next(iter(self.logs))]
-        log_id = f"u{secrets.token_hex(4)}"
-        self.logs[log_id] = (name, imported)
-        return log_id
-
-    def remove_log(self, log_id: str) -> None:
-        if self.logs.pop(log_id, None) is None:
-            raise NotFound("This log is not loaded.")
+    def forget(self, log_id: str) -> None:
+        """Runs on an upload are removed together with it."""
         for run in [r for r in self._runs.values() if r.source == log_id]:
             if run.task:
                 run.task.cancel()
             del self._runs[run.id]
-
-    # Runs
 
     def all(self) -> list[dict]:
         found = [run.summary() for run in self._runs.values()]
@@ -134,17 +133,28 @@ class Runs:
             raise NotFound("There is no such run.")
         return self._runs[run_id]
 
-    def start(self, source: str, engine: Engine) -> Run:
+    def start(self, source: str, engine: Engine, problem: str | None = None) -> Run:
+        data = None if source in DEV_SCENARIOS else self._workspaces.get(source).about(problem)
+        run = self._new(source, engine, problem if data else None, data)
+        return self._begin(run, run.pilot.start)
+
+    def repair(self, source: str, task: Task, words: str) -> Run:
+        """The repair agent looks for rules against one problem in one group."""
+        run = self._new(source, "repair", task.problem)
+        return self._begin(run, lambda: run.pilot.start(task, words))
+
+    def _new(self, source: str, engine: Engine, problem: str | None, data: Log | None = None):
         self._check_room()
-        if source not in DEV_SCENARIOS and source not in self.logs:
-            raise NotFound("There is no such scenario or log.")
         moment = datetime.now(timezone.utc)
         run_id = f"{source}-{engine}-{moment:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         path = self._folder / f"{run_id}.jsonl" if source in DEV_SCENARIOS else None
-        run = Run(run_id, source, engine, LiveLog(run_id, path))
+        run = Run(run_id, source, engine, LiveLog(run_id, path), problem, data)
         run.pilot = self._build(run)  # fails here, before anything is stored, if there is no key
-        self._runs[run_id] = run
-        run.task = asyncio.create_task(self._work(run, run.pilot.start))
+        return run
+
+    def _begin(self, run: Run, step) -> Run:
+        self._runs[run.id] = run
+        run.task = asyncio.create_task(self._work(run, step))
         return run
 
     async def decide(self, run_id: str, change_id: str, approved: bool, comment: str) -> Run:
@@ -187,10 +197,13 @@ class Runs:
         if sum(run.status == "running" for run in self._runs.values()) >= MAX_ACTIVE:
             raise Busy("Too many runs at once. Wait until one has finished.")
 
-    def _build(self, run: Run) -> Autopilot:
-        if run.source in self.logs:
-            log = self.logs[run.source][1].log
-            erp, words, saver = LogOnly(log), log.words, None
+    def _build(self, run: Run) -> Autopilot | RepairAgent:
+        if run.engine == "repair":
+            return RepairAgent(
+                self._benches.get(run.source), self._connect(), run.log, self._saver
+            )
+        if run.data:
+            erp, words, saver = LogOnly(run.data), run.data.words, None
         else:
             erp = run.erp = ErpControl(DEV_SCENARIOS[run.source])
             words, saver = None, self._saver

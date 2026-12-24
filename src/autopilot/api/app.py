@@ -5,7 +5,7 @@ import tempfile
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, Header, Request, UploadFile
@@ -18,12 +18,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from autopilot.agents.graph import COMMENT_LIMIT
 from autopilot.agents.llm import ChatModel, Model, ModelUnavailable
-from autopilot.api.runs import Busy, Engine, NotFound, Runs
+from autopilot.api import explore, rules
+from autopilot.api.runs import Busy, Runs
+from autopilot.api.workspaces import NotFound, Workspaces
 from autopilot.evals import catalog
-from autopilot.imports.build import Imported, import_log
+from autopilot.imports.build import import_log
 from autopilot.imports.errors import CannotRead, ColumnsNeeded
 from autopilot.imports.files import MAX_BYTES
-from autopilot.mining import analysis
 from autopilot.settings import ROOT, Settings
 from autopilot.sim.control import ApprovalMissing
 from autopilot.sim.scenarios import DEV_SCENARIOS
@@ -40,7 +41,8 @@ class _Body(BaseModel):
 
 class NewRun(_Body):
     source: str
-    engine: Engine = "rules"
+    engine: Literal["ai", "rules"] = "rules"
+    problem: str | None = None
 
 
 class Decision(_Body):
@@ -56,7 +58,12 @@ def create_app(
     async def lifespan(app: FastAPI):
         folder.mkdir(parents=True, exist_ok=True)
         async with AsyncSqliteSaver.from_conn_string(str(folder / "paused.sqlite")) as saver:
-            app.state.runs = Runs(folder, saver, connect)
+            app.state.connect = connect
+            app.state.workspaces = Workspaces()
+            app.state.benches = rules.Benches(folder / "rules", app.state.workspaces)
+            app.state.runs = Runs(
+                folder, saver, connect, app.state.workspaces, app.state.benches
+            )
             yield
             await app.state.runs.close()
 
@@ -88,6 +95,9 @@ def create_app(
     def runs() -> Runs:
         return app.state.runs
 
+    def workspaces() -> Workspaces:
+        return app.state.workspaces
+
     @app.get("/api/status")
     async def status() -> dict:
         """Is a language model set up? Never contains the key."""
@@ -95,10 +105,11 @@ def create_app(
             found = Settings().status()
         except ValidationError as error:
             reason = "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
-            return {"ai": False, "model": None, "reason": reason}
+            return {"ai": False, "model": None, "service": None, "reason": reason}
         missing = [name for name, value in found.items() if value == "missing"]
         reason = f"Missing in .env: {', '.join(missing)}." if missing else None
-        return {"ai": not missing, "model": found["model"], "reason": reason}
+        service = None if missing else urlsplit(found["address"]).hostname  # who gets the data
+        return {"ai": not missing, "model": found["model"], "service": service, "reason": reason}
 
     @app.get("/api/scenarios")
     async def scenarios() -> list[dict]:
@@ -113,7 +124,8 @@ def create_app(
 
     @app.get("/api/logs")
     async def logs() -> list[dict]:
-        return [_describe(i, name, imported) for i, (name, imported) in runs().logs.items()]
+        """Uploads first, then the examples. Says nothing about what is hidden in them."""
+        return workspaces().all()
 
     @app.post("/api/logs", status_code=201)
     async def upload(
@@ -148,11 +160,16 @@ def create_app(
                 return JSONResponse(
                     {"detail": str(needed), "columns": needed.columns, "guess": needed.guess}, 422
                 )
-        return _describe(runs().add_log(name, imported), name, imported)
+        return await asyncio.to_thread(workspaces().add(name, imported).describe)
 
     @app.delete("/api/logs/{log_id}", status_code=204)
     async def forget(log_id: str) -> None:
-        runs().remove_log(log_id)
+        workspaces().remove(log_id)
+        if log_id not in DEV_SCENARIOS:
+            runs().forget(log_id)
+
+    app.include_router(explore.router)
+    app.include_router(rules.router)
 
     @app.get("/api/runs")
     async def all_runs() -> list[dict]:
@@ -161,7 +178,9 @@ def create_app(
     @app.post("/api/runs", status_code=201)
     async def start(new: NewRun) -> dict:
         try:
-            return runs().start(new.source, new.engine).summary()
+            # Opening an example can take a moment, so do that part in a thread.
+            await asyncio.to_thread(_open, workspaces(), new)
+            return runs().start(new.source, new.engine, new.problem).summary()
         except ValidationError as error:  # settings that are not allowed; no values in there
             raise ModelUnavailable("The settings in .env are not valid.") from error
 
@@ -193,6 +212,19 @@ def create_app(
     return app
 
 
+def _open(workspaces: Workspaces, new: NewRun) -> None:
+    """Refuse a run that can't work, with the reason."""
+    if new.source in DEV_SCENARIOS:
+        return
+    space = workspaces.get(new.source)
+    if not space.log.words.dimensions:
+        raise CannotRead("This log has no attribute that cases can be compared by.")
+    try:
+        space.about(new.problem)
+    except ValueError as error:
+        raise CannotRead(str(error)) from error
+
+
 def _handler(status: int):
     async def handle(request: Request, error: Exception) -> JSONResponse:
         return _error(status, str(error))
@@ -212,18 +244,3 @@ async def _save(upload: UploadFile, path: Path) -> None:
             if size > MAX_BYTES:
                 raise CannotRead(f"The file is larger than {MAX_BYTES // 1024**2} MB.")
             file.write(part)
-
-
-def _describe(log_id: str, name: str, imported: Imported) -> dict:
-    log = imported.log
-    return {
-        "id": log_id,
-        "name": name,
-        "description": log.describe(),
-        "problems": analysis.list_deviations(log.cases, words=log.words)["problems"],
-        "process_map": log.process_map(),
-        "warnings": imported.warnings,
-        "not_used": imported.not_used,
-        "object_types": imported.object_types,
-        "can_investigate": bool(log.words.dimensions),
-    }

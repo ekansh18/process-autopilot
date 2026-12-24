@@ -1,55 +1,87 @@
 import { useEffect, useState } from "react";
+import { PageTop } from "./components/PageTop.tsx";
+import { ThemeButton } from "./components/ThemeButton.tsx";
 import { api, type ServerStatus } from "./lib/api.ts";
-import { Live } from "./pages/Live.tsx";
+import { readRoute, type Page, type Route } from "./lib/route.ts";
+import { Examples } from "./pages/Examples.tsx";
+import { Home } from "./pages/Home.tsx";
 import { OwnLog } from "./pages/OwnLog.tsx";
 import { Recorded } from "./pages/Recorded.tsx";
 import { Results } from "./pages/Results.tsx";
+import { Workspace } from "./pages/Workspace.tsx";
 
-const PAGES = [["recorded", "Recorded runs"], ["results", "Results"], ["live", "Live"], ["own", "Your own log"]] as const;
+const MENU: [Page, string][] = [
+  ["own", "Your own log"],
+  ["examples", "Example logs"],
+  ["recorded", "Recordings"],
+  ["results", "How accurate is it?"],
+];
 
-function useRoute(): [page: string, id: string | undefined] {
-  const read = () => location.hash.replace(/^#\/?/, "").split("/");
-  const [parts, setParts] = useState(read);
+function useRoute(): Route {
+  const [route, setRoute] = useState(() => readRoute(location.hash));
   useEffect(() => {
-    const update = () => setParts(read());
+    const update = () => setRoute(readRoute(location.hash));
     addEventListener("hashchange", update);
     return () => removeEventListener("hashchange", update);
   }, []);
-  return [PAGES.some(([p]) => p === parts[0]) ? parts[0]! : "recorded", parts[1] || undefined];
+  return route;
 }
 
 export function App() {
-  const [page, id] = useRoute();
-  // null: there is no server, for example on the public demo page
+  const route = useRoute();
+  const { page, id } = route;
+  // null: there is no server, for example on a page that only shows the recordings
   const [server, setServer] = useState<ServerStatus | null>();
   useEffect(() => {
     api.status().then(setServer, () => setServer(null));
   }, []);
+  useEffect(() => scrollTo(0, 0), [page, id, route.step]);
+  const needsServer = page === "own" || page === "examples" || page === "log";
   return (
     <>
       <header className="site-top">
-        <a className="brand" href="#/recorded"><img src="./icon.svg" alt="" width="26" height="26" />Process Autopilot</a>
+        <a className="brand" href="#/"><Logo />Process Autopilot</a>
         <nav aria-label="Pages">
-          {PAGES.map(([p, name]) => <a key={p} href={`#/${p}`} aria-current={p === page ? "page" : undefined}>{name}</a>)}
+          {MENU.map(([p, name]) => <a key={p} href={`#/${p}`} aria-current={p === page ? "page" : undefined}>{name}</a>)}
         </nav>
+        <ThemeButton />
       </header>
       <main>
-        {page === "recorded" && <Recorded id={id ?? "h19"} />}
+        {page === "home" && <Home />}
+        {page === "recorded" && <Recorded id={id} />}
         {page === "results" && <Results />}
-        {(page === "live" || page === "own") && server === null && <NoServer />}
-        {page === "live" && server && <Live id={id} server={server} />}
-        {page === "own" && server && <OwnLog server={server} />}
+        {needsServer && server === null && <NoServer />}
+        {needsServer && server && (
+          <>
+            {page === "own" && <OwnLog />}
+            {page === "examples" && <Examples />}
+            {page === "log" && id && <Workspace key={id} id={id} route={route} server={server} />}
+          </>
+        )}
       </main>
-      <footer>All orders, suppliers and notes on the recorded and live pages are made up by a simulator.</footer>
     </>
   );
 }
 
 const NoServer = () => (
-  <div className="intro">
-    <h1>This part runs on your own computer</h1>
-    <p>Live runs and uploads need the server. Get the project, then start it with:</p>
-    <pre>uv run python -m autopilot.api</pre>
-    <p><a href="#/recorded">Watch a recorded run instead</a></p>
-  </div>
+  <>
+    <PageTop title="The server is not running">
+      <p>Opening a log needs the server, which runs on your own computer.</p>
+    </PageTop>
+    <section className="card">
+      <h2>Start it</h2>
+      <p>Get the project, open a terminal in its folder and run:</p>
+      <pre>uv run python -m autopilot.api</pre>
+      <p>Then reload this page. The <a href="#/recorded">recordings</a> work without it.</p>
+    </section>
+  </>
+);
+
+/** The mark from icon.svg, without its tile. */
+const Logo = () => (
+  <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+    <path d="M7 9h7a4 4 0 0 1 4 4v6a4 4 0 0 0 4 4h3" fill="none" stroke="var(--fix)" strokeWidth="3" />
+    <circle cx="7" cy="9" r="4" fill="var(--fix)" />
+    <circle cx="25" cy="23" r="4" fill="var(--alarm)" />
+  </svg>
 );

@@ -54,10 +54,34 @@ Uploaded logs needed changes to the tools and prompts the agents use. A test com
 A fix is only worth proposing if it can be tested first. The simulator can test one, a file can't. So a run on an uploaded log ends with the explanation.
 
 ## 18. The dashboard replays recorded runs (milestone 6)
-A visitor should not need a key or have to wait. The page shows the real runs from the final evaluation and stops at the approval. What happens after it is computed by the ERP code and stored with the recording. The run with the wrong answer is one of the five on the first page.
+A visitor should not need a key or have to wait. The page shows the real runs from the final evaluation and stops at the approval. What happens after it is computed by the ERP code and stored with the recording. The run with the wrong answer is one of the five listed first.
 
 ## 19. No login, but closed to other websites (milestone 5)
 The server listens only on the user's own computer. Without more, any website open in the same browser could still send it requests, for example to start runs that use up the AI quota. It therefore refuses requests that come from another website or use another host name.
 
 ## 20. Other AI services need a switch (milestone 5)
 By default the key can only be sent to two addresses, both free. To use another service, which may cost money, a user has to allow it with a second setting. A mistyped address alone can't send the key away.
+
+## 21. Rules cost something (milestone 7)
+A rule used to have no drawback in the simulator, so the broadest rule always won and there was nothing to weigh up. Now some receipts are entered late, some correct invoices are held for a check, and an approver with over 25% more work falls behind. The effects appear only when a person or the repair agent tests rules. A test compares all 35 logs with fingerprints taken before the change, so the scored runs still describe this code.
+
+## 22. Rules are applied in one place (milestone 7)
+The agents' suggestion used to have its own approval box, next to nothing to compare it with. It now opens "Test a rule", where it stands beside the user's own tests and the same approval applies to both.
+
+## 23. A second step can be named in a check (milestone 7)
+On the travel expense logs, a check that knew only one of two possible approvers blamed the wrong trips. "B never happens before A" now accepts a second step that is just as good.
+
+## 24. Names with digits are not figures (milestone 7)
+The number check refused correct findings about "project 426" or the year 2018. Names from the log, and limits in a person's own check, are now left out before numbers are compared. The recorded findings give the same result as before.
+
+## 25. Rare values are grouped (milestone 7)
+Real logs have attributes with hundreds of values, most of them seen a few times. Those are put together as "(rare values)", so that larger groups stay comparable.
+
+## 26. The repair agent is a separate loop (milestone 7)
+The scored agents had to stay as they were, so finding rules got its own graph, instructions and tool. Its 16 held-back cases were committed before any AI ran on them, and fingerprints lock the version that was scored.
+
+## 27. Search first, agent second (milestone 7)
+With the limits understood, plain search was as good as the repair agent: 15 of 16 each. It takes seconds and always gives the same answer, so it is the first button. The agent stays for its explanation and for people who want to argue with a proposal by comment.
+
+## 28. The critic stays (milestone 7)
+It had agreed in every scored run, so its use was in doubt. Shown 20 wrong findings on purpose, it objected to 16, and to none of 10 right ones. The bar was at least 10 and at most 1.

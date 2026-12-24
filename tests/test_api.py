@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from autopilot.agents.llm import ModelUnavailable
 from autopilot.agents.rules import RulesModel
 from autopilot.api import runs as runs_module
+from autopilot.api import workspaces as workspaces_module
 from autopilot.api.app import create_app
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -46,6 +47,10 @@ def upload(client, name="claims.xes", model=None, **fields):
     if model:
         files["model"] = (model, (EXAMPLES / model).read_bytes())
     return client.post("/api/logs", files=files, data=fields)
+
+
+def uploads(client):
+    return [log["id"] for log in client.get("/api/logs").json() if log["kind"] == "upload"]
 
 
 def decide(client, run, approved, change_id=None, comment=""):
@@ -183,7 +188,7 @@ def test_upload_and_investigate(client, tmp_path):
     assert run["outcome"] == "explained"
     assert not list(tmp_path.glob("*.jsonl")), "Uploaded data must not be written to disk."
     assert client.delete(f"/api/logs/{log['id']}").status_code == 204
-    assert client.get("/api/logs").json() == client.get("/api/runs").json() == []
+    assert uploads(client) == client.get("/api/runs").json() == []
 
 
 def test_the_page_can_ask_which_columns_to_use(client):
@@ -200,9 +205,10 @@ def test_bad_uploads_are_explained(client):
 
 
 def test_old_uploads_make_room(client, monkeypatch):
-    monkeypatch.setattr(runs_module, "MAX_LOGS", 1)
+    monkeypatch.setattr(workspaces_module, "MAX_UPLOADS", 1)
     first, second = upload(client).json(), upload(client).json()
-    assert [log["id"] for log in client.get("/api/logs").json()] == [second["id"]] != [first["id"]]
+    assert uploads(client) == [second["id"]] != [first["id"]]
+    assert client.get(f"/api/logs/{first['id']}").status_code == 404
 
 
 # Other websites
@@ -220,8 +226,12 @@ def test_other_websites_can_not_use_it(client):
 
 def test_status_never_contains_the_key(client, monkeypatch):
     monkeypatch.setenv("AUTOPILOT_API_KEY", "sk-secret-value")
+    monkeypatch.setenv("AUTOPILOT_MODEL", "some-model:free")
+    monkeypatch.setenv("AUTOPILOT_BASE_URL", "https://openrouter.ai/api/v1")
+    assert client.get("/api/status").json()["service"] == "openrouter.ai"
     monkeypatch.setenv("AUTOPILOT_BASE_URL", "https://somewhere.example/v1")
     monkeypatch.setenv("AUTOPILOT_ALLOW_OTHER_SERVICES", "no")
     response = client.get("/api/status")
     assert response.json()["ai"] is False and "ALLOW_OTHER" in response.json()["reason"]
+    assert response.json()["service"] is None
     assert "secret" not in response.text

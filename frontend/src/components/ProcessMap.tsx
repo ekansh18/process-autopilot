@@ -15,7 +15,7 @@ function Box({ data }: NodeProps<BoxNode>) {
   return (
     <div className={data.marked ? "box marked" : "box"}>
       <Handle type="target" position={Position.Top} />
-      <span>{data.name}</span>
+      <span title={data.name}>{data.name}</span>
       <small>{number(data.count)}</small>
       <Handle type="source" position={Position.Bottom} />
     </div>
@@ -24,16 +24,14 @@ function Box({ data }: NodeProps<BoxNode>) {
 
 function Flow({ data, markerEnd }: EdgeProps<LineEdge>) {
   const { line, show } = data!;
+  const d = path(line.points);
   return (
     <>
-      <BaseEdge
-        path={path(line.points)}
-        markerEnd={markerEnd}
-        style={{ strokeWidth: line.thickness, stroke: line.marked ? "var(--alarm)" : "var(--line)" }}
-      />
+      <BaseEdge path={d} markerEnd={markerEnd} style={{ strokeWidth: line.thickness, stroke: colour(line) }} />
+      {line.marked && <path className="travel" d={d} />}
       <EdgeLabelRenderer>
         <span
-          className={line.marked ? "flow-label marked" : "flow-label"}
+          className={line.marked ? "flow-label marked" : line.usual ? "flow-label usual" : "flow-label"}
           style={{ transform: `translate(-50%, -50%) translate(${line.label.x}px, ${line.label.y}px)` }}
         >
           {show === "count" ? number(line.count) : `${line.median_days} d`}
@@ -43,6 +41,8 @@ function Flow({ data, markerEnd }: EdgeProps<LineEdge>) {
   );
 }
 
+const colour = (line: Line) => (line.marked ? "var(--alarm)" : line.usual ? "var(--fix)" : "var(--line)");
+
 // Given up front, so the lines never have to wait for the boxes to be measured.
 const HANDLES = [
   { type: "target" as const, position: Position.Top, x: BOX.width / 2, y: 0, width: 1, height: 1 },
@@ -51,7 +51,7 @@ const HANDLES = [
 const nodeTypes = { box: Box };
 const edgeTypes = { flow: Flow };
 
-export function ProcessMap({ map, problem }: { map: Data; problem?: string }) {
+export function ProcessMap({ map, problem, title = "Process map" }: { map: Data; problem?: string; title?: string }) {
   const [all, setAll] = useState(false);
   const [show, setShow] = useState<"count" | "days">("count");
   const drawn = useMemo(() => layout(map, problem, all), [map, problem, all]);
@@ -63,15 +63,15 @@ export function ProcessMap({ map, problem }: { map: Data; problem?: string }) {
   const edges = useMemo(() => drawn.lines.map((line): LineEdge => ({
     id: line.id, type: "flow", source: line.from, target: line.to, data: { line, show },
     markerEnd: {
-      type: "arrowclosed" as const, width: 14, height: 14, markerUnits: "userSpaceOnUse",
-      color: line.marked ? "var(--alarm)" : "var(--line)",
+      type: "arrowclosed" as const, width: 17, height: 17, markerUnits: "userSpaceOnUse",
+      color: colour(line),
     } as Edge["markerEnd"],
   })), [drawn, show]);
 
   return (
-    <section className="card map" aria-labelledby="map-title">
+    <section className="map" aria-labelledby="map-title">
       <header>
-        <h2 id="map-title">Process map</h2>
+        <h3 id="map-title">{title}</h3>
         <div className="row">
           <Toggle
             label="Numbers show"
@@ -86,10 +86,15 @@ export function ProcessMap({ map, problem }: { map: Data; problem?: string }) {
           )}
         </div>
       </header>
+      <p className="legend">
+        <span><i className="key way fix" />More than half go this way</span>
+        <span><i className="key way line" />Other ways</span>
+        {drawn.lines.some((l) => l.marked) && <span><i className="key way alarm" />Where this problem shows</span>}
+      </p>
       <div className="canvas">
         <ReactFlow
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-          fitView fitViewOptions={{ padding: 0.06 }} minZoom={0.2} maxZoom={2}
+          fitView fitViewOptions={{ padding: "20px" }} minZoom={0.2} maxZoom={2}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}
           nodesFocusable={false} edgesFocusable={false} zoomOnScroll={false} preventScrolling={false}
           attributionPosition="bottom-right"

@@ -1,19 +1,30 @@
-import { Bot, Cog, UserRound } from "lucide-react";
+import { Bot, Calculator, UserRound } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
-import type { Step, Story } from "../lib/story.ts";
+import type { Stage, Step, Story } from "../lib/story.ts";
 import type { Status } from "../lib/types.ts";
-import { changeInWords, conclusionTitle, number, outcomeName, problemName, question } from "../lib/words.ts";
+import { changeInWords, conclusionTitle, number, outcomeName, problemName, question, readable } from "../lib/words.ts";
 
 type Who = "ai" | "code" | "person";
-const WHO = { ai: [Bot, "AI"], code: [Cog, "Code"], person: [UserRound, "Person"] } as const;
+const WHO = { ai: [Bot, "AI agent"], code: [Calculator, "Code"], person: [UserRound, "You"] } as const;
+
+const BUSY: Partial<Record<Stage["id"], string>> = {
+  ask: "The agents are looking at the numbers",
+  check: "Checking every number against the log",
+  critic: "A second agent is checking the answer",
+  fix: "The agents are working on a rule",
+  trial: "Testing the rule on a copy",
+  after: "Applying the rule",
+};
 
 interface Props {
   story: Story;
   status: Status;
+  now?: Stage["id"];
   onEvidence: (id: string) => void;
 }
 
-export function Timeline({ story, status, onEvidence }: Props) {
+export function Timeline({ story, status, now, onEvidence }: Props) {
+  const rules = story.detected?.model.startsWith("rules") ?? false;
   const list = useRef<HTMLOListElement>(null);
   const following = useRef(true); // until the reader scrolls up
   useEffect(() => {
@@ -28,7 +39,7 @@ export function Timeline({ story, status, onEvidence }: Props) {
       }}
     >
       {story.steps.map((step) => <Entry key={step.key} step={step} story={story} onEvidence={onEvidence} />)}
-      {status === "running" && <li className="working"><span className="mark" aria-hidden="true" /><p>Working</p></li>}
+      {status === "running" && <li className="working"><span className="mark" aria-hidden="true"><i /><i /><i /></span><p>{(!rules && now && BUSY[now]) || "Working"}</p></li>}
     </ol>
   );
 }
@@ -36,24 +47,18 @@ export function Timeline({ story, status, onEvidence }: Props) {
 function Entry({ step, story, onEvidence }: { step: Step; story: Story; onEvidence: Props["onEvidence"] }) {
   const rules = story.detected?.model.startsWith("rules") ?? false;
   const agent: Who = rules ? "code" : "ai";
-  const chip = (id: string) =>
-    story.evidence.has(id) ? (
-      <button type="button" key={id} className="chip" title="See this evidence" onClick={() => onEvidence(id)}>{id}</button>
-    ) : (
-      <span key={id} className="chip still" title="Overview given to the agents at the start">{id}</span>
-    );
 
   if (step.kind === "questions") {
     const count = step.asked.length;
     return (
-      <Item who={agent} title={`${rules ? "Fixed rules" : "Investigator"} asked ${count} question${count === 1 ? "" : "s"}`}>
+      <Item who={agent} title={`${rules ? "The rules" : "The agents"} looked at ${count} thing${count === 1 ? "" : "s"}`}>
         <details open={count <= 3}>
-          <summary>{count <= 3 ? "Questions" : "Show the questions"}</summary>
+          <summary>{count <= 3 ? "What they looked at" : "Show what they looked at"}</summary>
           <ul className="questions">
-            {step.asked.map((e) => <li key={e.evidence_id}>{chip(e.evidence_id)}<span>{question(e)}</span></li>)}
+            {step.asked.map((e) => <li key={e.evidence_id}><button type="button" className="link" onClick={() => onEvidence(e.evidence_id)}>{question(e)}</button></li>)}
           </ul>
         </details>
-        {step.failed > 0 && <p className="hint">{step.failed} question could not be answered, so it was asked differently.</p>}
+        {step.failed > 0 && <p className="hint">{step.failed} of their questions did not work, so they asked in another way.</p>}
       </Item>
     );
   }
@@ -69,48 +74,48 @@ function Entry({ step, story, onEvidence }: { step: Step; story: Story; onEviden
     case "finding": {
       const { finding } = event.payload;
       return (
-        <Item who={agent} title={rules ? "What the rules found" : "Investigator's finding"} strong>
-          <h3>{conclusionTitle(finding)}</h3>
-          <p>{finding.summary}</p>
+        <Item who={agent} title={rules ? "What the rules found" : "What the agents found"} strong>
+          <p className="verdict">{conclusionTitle(finding)}</p>
+          <p>{readable(finding.summary)}</p>
           <ul className="claims">
-            {finding.claims.map((c, i) => <li key={i}>{c.statement} <span className="chips">{c.evidence_ids.map(chip)}</span></li>)}
+            {finding.claims.map((c, i) => <li key={i}>{readable(c.statement)} <Numbers ids={c.evidence_ids.filter((id) => story.evidence.has(id))} onOpen={onEvidence} /></li>)}
           </ul>
         </Item>
       );
     }
     case "evidence_rejected":
       return (
-        <Item who="code" title="Evidence check: sent back" tone="alarm">
-          <ul>{event.payload.problems.map((p) => <li key={p}>{readable(p)}</li>)}</ul>
+        <Item who="code" title="The answer was sent back" tone="alarm">
+          <ul>{event.payload.problems.map((p) => <li key={p}>{sentBack(p)}</li>)}</ul>
         </Item>
       );
     case "evidence_confirmed":
-      return <Item who="code" title="Evidence check: passed" tone="good"><p>Every number appears in the evidence it cites.</p></Item>;
+      return <Item who="code" title="Every number was checked against the log" tone="good"><p>Each one appears in the counts the answer points to.</p></Item>;
     case "verdict":
-      if (rules) return null; // rules have no critic
+      if (rules) return null; // rules have no second check
       return (
-        <Item who="ai" title={event.payload.agrees ? "Critic agrees" : "Critic disagrees"} tone={event.payload.agrees ? "good" : "alarm"}>
-          <p>{event.payload.reason}</p>
+        <Item who="ai" title={event.payload.agrees ? "A second check agreed" : "A second check disagreed"} tone={event.payload.agrees ? "good" : "alarm"}>
+          <p>{readable(event.payload.reason)}</p>
         </Item>
       );
     case "designed":
       return (
-        <Item who={agent} title={rules ? "Proposed fix" : "Fix designer's proposal"} strong>
-          <h3>{changeInWords(event.payload.change)}</h3>
-          <p>{event.payload.rationale}</p>
+        <Item who={agent} title={rules ? "Suggested rule" : "They suggest this rule"} strong>
+          <p className="verdict">{changeInWords(event.payload.change)}</p>
+          <p>{readable(event.payload.rationale)}</p>
         </Item>
       );
     case "tried": {
       const { before, after } = event.payload.trial;
       const problem = story.finding?.problem;
       return (
-        <Item who="code" title="Tried on a copy">
-          {problem && <p>{problemName(problem)}: {before[problem]} orders without the fix, {after[problem]} with it.</p>}
+        <Item who="code" title="Test result">
+          {problem && <p>{problemName(problem)}: {before[problem]} orders without the rule, {after[problem]} with it.</p>}
         </Item>
       );
     }
     case "approval_requested":
-      return <Item who="code" title="Paused for a person's decision"><p>The ERP refuses this change until someone approves exactly this one.</p></Item>;
+      return <Item who="code" title="Waiting for your decision"><p>The rule is not in force until you approve it.</p></Item>;
     case "decided":
       return (
         <Item who="person" title={event.payload.approved ? "Approved" : "Rejected"}>
@@ -118,30 +123,44 @@ function Entry({ step, story, onEvidence }: { step: Step; story: Story; onEviden
         </Item>
       );
     case "applied":
-      return <Item who="code" title="Fix applied"><p>The rule is now in force in the simulated ERP.</p></Item>;
+      return <Item who="code" title="Rule applied"><p>The rule is now in force in the simulated ERP.</p></Item>;
     case "verified": {
       const problem = story.finding?.problem;
       const { this_period: before, next_period: after } = event.payload;
       return (
-        <Item who="code" title="Checked on the next period" tone="good">
+        <Item who="code" title="Checked on the next six months" tone="good">
           {problem && <p>{problemName(problem)}: {before[problem]} orders before, {after[problem]} after.</p>}
         </Item>
       );
     }
     case "ended":
-      return <Item who="code" title={outcomeName(event.payload.outcome)}><p>{event.payload.reason}</p></Item>;
+      return <Item who="code" title={outcomeName(event.payload.outcome)}><p>{readable(event.payload.reason)}</p></Item>;
     case "failed":
-      return <Item who="code" title="The run stopped" tone="alarm"><p>{event.payload.reason}</p></Item>;
+      return <Item who="code" title="The run stopped" tone="alarm"><p>{readable(event.payload.reason)}</p></Item>;
   }
+}
+
+/** Opens the counts behind a statement. */
+function Numbers({ ids, onOpen }: { ids: string[]; onOpen: (id: string) => void }) {
+  if (!ids.length) return null;
+  const [first, ...more] = ids;
+  return (
+    <span className="numbers">
+      <button type="button" className="link" onClick={() => onOpen(first!)}>See the numbers</button>
+      {more.map((id, i) => (
+        <button key={id} type="button" className="link" aria-label={`See more numbers, ${i + 2}`} onClick={() => onOpen(id)}>{i + 2}</button>
+      ))}
+    </span>
+  );
 }
 
 function Item(props: { who: Who; title: string; tone?: "alarm" | "good"; strong?: boolean; children?: ReactNode }) {
   const [Icon, name] = WHO[props.who];
   return (
     <li className={["entry", props.who, props.tone, props.strong && "strong"].filter(Boolean).join(" ")}>
-      <span className="mark" title={name}><Icon size={15} aria-label={name} /></span>
+      <span className="mark" aria-hidden="true"><Icon size={16} /></span>
       <div>
-        <h4>{props.title}</h4>
+        <h3>{props.title}<span className="who">{name}</span></h3>
         {props.children}
       </div>
     </li>
@@ -149,10 +168,10 @@ function Item(props: { who: Who; title: string; tone?: "alarm" | "good"; strong?
 }
 
 /** The check speaks to the model, with tool names and braces. This is the same for people. */
-function readable(text: string): string {
+function sentBack(text: string): string {
   const missing = text.match(/^Call (\w+) with exactly/);
   if (missing?.[1] === "narrow_down") return "It has not looked inside exactly this group yet.";
   if (missing?.[1] === "read_notes") return "It has not read the notes of exactly this group yet.";
   if (text.startsWith("No cited compare_groups")) return "No cited comparison shows exactly this group standing out beyond chance.";
-  return text;
+  return readable(text);
 }

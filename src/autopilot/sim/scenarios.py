@@ -28,7 +28,9 @@ class Scenario(BaseModel):
     noise: dict[ProblemKind, float] = {}
     level: Literal["basic", "hard"] = "basic"
 
-    def simulate(self, policy: Policy | None = None, period: int = 0) -> OCEL:
+    def simulate(
+        self, policy: Policy | None = None, period: int = 0, *, side_effects: bool = False
+    ) -> OCEL:
         return simulate(
             self.seed,
             policy,
@@ -37,6 +39,7 @@ class Scenario(BaseModel):
             period=period,
             background=self.background,
             noise=self.noise,
+            side_effects=side_effects,
         )
 
 
