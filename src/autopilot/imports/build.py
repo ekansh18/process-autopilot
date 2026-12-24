@@ -33,6 +33,7 @@ class Imported:
     log: Log
     warnings: tuple[str, ...]
     not_used: dict[str, str]  # attribute -> why it can't be compared
+    comparable: tuple[str, ...] = ()  # all that could be compared, also beyond the limit
     object_types: tuple[str, ...] = ()
 
 
@@ -50,13 +51,15 @@ def import_log(
     table, object_types, warnings = read_log(path, name), (), []
     if isinstance(table, OCEL):
         if object_type is None and model is None and _is_purchase_to_pay(table):
-            return Imported(OrderLog(table), (), {})
+            log = OrderLog(table)
+            return Imported(log, (), {}, log.words.dimensions)
         table, object_types, chosen = _flatten(table, object_type)
         warnings.append(f"Each {chosen!r} object is one case.")
         columns = {"case": CASE, "activity": ACTIVITY, "time": TIME}
     events, dropped = _events(table, columns or {})
     warnings += dropped
-    cases, dimensions, not_used = _attributes(events)
+    cases, comparable, not_used = _attributes(events)
+    dimensions = comparable[:MAX_DIMENSIONS]
     problems, facts = _problems(events, cases, model)
     if not dimensions:
         warnings.append(
@@ -64,7 +67,7 @@ def import_log(
             "process map."
         )
     log = FlatLog(events[[CASE, ACTIVITY, TIME]], cases, Vocabulary(problems, dimensions), facts)
-    return Imported(log, tuple(warnings), not_used, object_types)
+    return Imported(log, tuple(warnings), not_used, comparable, object_types)
 
 
 # Object-centric logs
@@ -176,9 +179,10 @@ def _times(column: pd.Series) -> tuple[pd.Series, list[str]]:
 def _attributes(events: pd.DataFrame) -> tuple[pd.DataFrame, tuple[str, ...], dict[str, str]]:
     by_case = events.groupby(CASE, sort=False)
     times = by_case[TIME]
-    cases = pd.DataFrame({"days": (times.max() - times.min()) / pd.Timedelta(days=1)})
+    begun = times.min()
+    cases = pd.DataFrame({"started": begun, "days": (times.max() - begun) / pd.Timedelta(days=1)})
     cases.index.name = "order"
-    dimensions, not_used = {}, {}
+    comparable, not_used = {}, {}
     cases["note"] = None
     for column in events.columns.drop([CASE, ACTIVITY, TIME]):
         shown = column.removeprefix("case:")
@@ -197,11 +201,9 @@ def _attributes(events: pd.DataFrame) -> tuple[pd.DataFrame, tuple[str, ...], di
         reason, first = _grouped(first)
         if reason:
             not_used[shown] = reason
-        elif len(dimensions) == MAX_DIMENSIONS:
-            not_used[shown] = f"only the first {MAX_DIMENSIONS} attributes are compared"
         else:
-            dimensions[_field_name(shown, dimensions)] = first
-    return cases.assign(**dimensions), tuple(dimensions), not_used
+            comparable[_field_name(shown, comparable)] = first
+    return cases.assign(**comparable), tuple(comparable), not_used
 
 
 def _grouped(values: pd.Series) -> tuple[str | None, pd.Series]:
@@ -237,7 +239,7 @@ def _field_name(column: str, taken) -> str:
     return unique
 
 
-_RESERVED = {"orders", "violations", "rate", "lift", "expected", "note", "days", "as_dict",
+_RESERVED = {"orders", "violations", "rate", "lift", "expected", "note", "days", "started", "as_dict",
              "could_be_chance", "share_of_violations", "small_sample", "size", "sum",
              "repeated_step", "slow_case", "off_model"}  # fmt: skip
 

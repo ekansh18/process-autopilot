@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 import pandas as pd
+import pm4py
 from pm4py.objects.ocel.obj import OCEL
 
 from autopilot.domain import PURCHASE_TO_PAY, Vocabulary
@@ -20,6 +21,7 @@ class Log(Protocol):
 
     def describe(self) -> dict: ...
     def process_map(self, where: analysis.Where = None) -> dict: ...
+    def steps(self) -> pd.DataFrame: ...
     def timeline(self, case_id: str) -> dict: ...
 
 
@@ -37,6 +39,14 @@ class OrderLog:
 
     def process_map(self, where: analysis.Where = None) -> dict:
         return analysis.process_map(self._ocel, self.cases, where)
+
+    def steps(self) -> pd.DataFrame:
+        """One row per step of an order, in the order they happened."""
+        flat = pm4py.ocel_flattening(self._ocel, "order")[[CASE, ACTIVITY, TIME]]
+        return flat.sort_values(TIME, kind="stable", ignore_index=True)
+
+    def save(self, path: str) -> None:
+        pm4py.write_ocel2_json(self._ocel, path)
 
     def timeline(self, case_id: str) -> dict:
         return analysis.case_timeline(self._ocel, case_id)
@@ -66,6 +76,9 @@ class FlatLog:
             "problems": dict(self.words.problems),
             **self.facts,
         }
+
+    def steps(self) -> pd.DataFrame:
+        return self.events
 
     def process_map(self, where: analysis.Where = None) -> dict:
         chosen = analysis.select(self.cases, where, self.words)
