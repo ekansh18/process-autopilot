@@ -12,6 +12,36 @@ export type Change =
   | { type: "require_goods_receipt" | "enable_duplicate_check"; scope: Group }
   | { type: "reassign_approvers"; amount_band: string; approvers: string[] };
 
+interface Shift {
+  before: number;
+  after: number;
+}
+
+/** What a set of rules does in the simulator, over the same six months. */
+export interface Effects {
+  orders: number;
+  problems: Record<string, Shift>;
+  days_to_pay: Shift;
+  honest_orders_slowed: number;
+  invoices_held: number;
+  work: Record<string, Shift>;
+}
+
+export interface RuleTest {
+  id: string;
+  rules: Change[];
+  by: "you" | "agent";
+  effects: Effects;
+}
+
+export interface RuleState {
+  choices: { groups: Record<string, string[]>; approvers: Record<string, string[]>; most_rules: number };
+  tests: RuleTest[];
+  /** The set in force. */
+  applied: string | null;
+  next_period: Effects | null;
+}
+
 /** Counts per problem, plus `orders` and `mean_days_to_pay`. */
 export type Measure = Record<string, number>;
 

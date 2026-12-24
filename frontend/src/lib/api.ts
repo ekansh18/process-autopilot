@@ -1,5 +1,5 @@
 import type {
-  CasePage, Check, Comparison, Group, GroupFacts, Log, LogEntry, ProcessMap, RunEvent, Standout, Status, StepPage,
+  CasePage, Change, Check, Comparison, Group, GroupFacts, Log, LogEntry, ProcessMap, RuleState, RunEvent, Standout, Status, StepPage,
   Timeline, Truth,
 } from "./types.ts";
 
@@ -98,6 +98,11 @@ export const api = {
     call<Comparison>(logPath(id, "compare", { problem, by, where })),
   group: (id: string, problem: string, where: Group) => call<GroupFacts>(logPath(id, "group", { problem, where })),
   map: (id: string, where: Group) => call<ProcessMap>(logPath(id, "map", { where })),
+  rules: (id: string) => call<RuleState>(logPath(id, "rules")),
+  testRules: (id: string, rules: Change[]) => call<RuleState & { id: string }>(logPath(id, "rules/tests"), post({ rules })),
+  applyRules: (id: string, set: string) => call<RuleState>(logPath(id, "rules/apply"), post({ id: set })),
+  undoRules: (id: string) => call<RuleState>(logPath(id, "rules/undo"), post({})),
+  restartRules: (id: string) => call<RuleState>(logPath(id, "rules/restart"), post({})),
   report: async (id: string, problem: string, where: Group) => {
     const response = await fetch(fileAddress(id, "report.md", { problem, where })).catch(() => undefined);
     if (response?.ok) return response.text();

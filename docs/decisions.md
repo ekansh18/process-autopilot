@@ -61,3 +61,9 @@ The server listens only on the user's own computer. Without more, any website op
 
 ## 20. Other AI services need a switch (milestone 5)
 By default the key can only be sent to two addresses, both free. To use another service, which may cost money, a user has to allow it with a second setting. A mistyped address alone can't send the key away.
+
+## 21. Rules cost something (real-data test and repair)
+A rule used to have no drawback in the simulator, so the broadest rule always won and there was nothing to weigh up. Now some receipts are entered late, some correct invoices are held for a check, and an approver with over 25% more work falls behind. The effects appear only when a person or the repair agent tests rules. A test compares all 35 logs with fingerprints taken before the change, so the scored runs still describe this code.
+
+## 22. Rules are applied in one place (real-data test and repair)
+The agents' suggestion used to have its own approval box, next to nothing to compare it with. It now opens "Test a rule", where it stands beside the user's own tests and the same approval applies to both.

@@ -45,7 +45,7 @@ Simulated ERP ─► event log (OCEL 2.0) ─► detect (code)
 ## Limits
 
 - The copy used to test a fix runs on the same simulator as the "real" ERP, so effects are simulated.
-- Approvers have no queue: giving someone more work does not slow them down. Effects of that fix are a best case.
+- Rules can have side effects: late receipts, invoices held for a check, overloaded approvers. How strong they are is our assumption, not measured in a company. The scored and recorded runs were made without them, so the effects shown there are a best case.
 - The evidence check proves that a number exists in the cited answer, not that it is about the right group. The critic covers that part.
 - The score is for one process on simulated data. Uploaded logs work, but how often the agents are right on them has not been measured.
 - The BPMN check replays each path on the model with tokens, a fast method that can misjudge unusual models.

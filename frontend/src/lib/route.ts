@@ -2,7 +2,7 @@
 import type { Group } from "./types.ts";
 
 export const PAGES = ["home", "own", "examples", "recorded", "results", "log"] as const;
-export const STEPS = ["look", "problem", "cause", "report"] as const;
+export const STEPS = ["look", "problem", "cause", "report", "rule"] as const;
 
 export type Page = (typeof PAGES)[number];
 export type StepName = (typeof STEPS)[number];

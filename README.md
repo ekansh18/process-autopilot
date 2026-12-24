@@ -71,7 +71,7 @@ Counting shows *where* a problem happens. Sometimes the notes in the log show wh
 1. **One agent looks for the cause.** It can only use read-only tools, and has to say which answer each number comes from.
 2. **Code checks the numbers.** Every number must appear in the answer it cites. If not, the finding goes back.
 3. **A second agent checks the reasoning.** It can send the finding back once.
-4. **In the purchasing examples, a third agent suggests a rule.** The rule is tested on a copy of the simulated system. It is applied only after a person approves exactly that rule.
+4. **In the purchasing examples, a third agent suggests a rule.** The rule is tested on a copy of the simulated system. It is applied only after a person approves exactly that rule. You can also write rules of your own, test up to three together, and compare what each set brings and costs.
 
 In this recorded run, someone had written notes on the invoices telling reviewers to ignore the problem. The agents reported it anyway:
 
@@ -198,7 +198,7 @@ cd frontend && npm test                                     # the dashboard's lo
 | `src/autopilot/api` | FastAPI server: logs, checks, reports, and live runs of the agents |
 | `frontend` | The dashboard, in React and TypeScript |
 
-Effects of rules are simulated, and are a best case: in the simulator, giving someone more work does not slow them down.
+Effects of rules are simulated. When you test a rule, it can also cost something: some receipts are entered late, some correct invoices are held for a check, and an approver with too much work falls behind. How strong these effects are is our assumption. The rules in the recorded runs were tested before these costs existed, so their effects are a best case.
 
 All data in this repository is made up by its own code. See the [design](docs/design.md), the [decision log](docs/decisions.md) and the [test scenarios](docs/scenarios.md).
 

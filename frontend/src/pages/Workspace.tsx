@@ -9,6 +9,7 @@ import { cases, day } from "../lib/words.ts";
 import { DefineProblem } from "./workspace/DefineProblem.tsx";
 import { FindCause } from "./workspace/FindCause.tsx";
 import { LookAround } from "./workspace/LookAround.tsx";
+import { TestRule } from "./workspace/TestRule.tsx";
 import { TakeAway } from "./workspace/TakeAway.tsx";
 
 const NAMES: Record<StepName, string> = {
@@ -16,6 +17,7 @@ const NAMES: Record<StepName, string> = {
   problem: "What is a problem?",
   cause: "Find the cause",
   report: "Take it with you",
+  rule: "Test a rule",
 };
 
 /** What every step gets. `go` keeps the problem and the filter unless told otherwise. */
@@ -70,6 +72,7 @@ export function Workspace({ id, route, server }: { id: string; route: Route; ser
       {route.step === "problem" && <DefineProblem {...props} />}
       {route.step === "cause" && <FindCause {...props} server={server} />}
       {route.step === "report" && <TakeAway {...props} />}
+      {route.step === "rule" && <TestRule {...props} />}
     </>
   );
 }

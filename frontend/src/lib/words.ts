@@ -95,11 +95,13 @@ export function groupName(group: Group): string {
 }
 
 export function changeInWords(change: Change): string {
+  const scope = change.type === "reassign_approvers" ? {} : change.scope;
+  const only = Object.keys(scope).every((key) => key === "channel") && scope.channel ? `orders ${groupName(scope)}` : groupName(scope);
   switch (change.type) {
     case "require_goods_receipt":
-      return `Pay only after the goods have arrived, for ${groupName(change.scope)}`;
+      return `Pay only after the goods have arrived, for ${only}`;
     case "enable_duplicate_check":
-      return `Block invoices that were already received, for ${groupName(change.scope)}`;
+      return `Block invoices that were already received, for ${only}`;
     case "reassign_approvers":
       return `Let ${list(change.approvers)} approve invoices ${BANDS[change.amount_band]}`;
   }

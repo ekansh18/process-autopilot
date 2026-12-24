@@ -76,6 +76,7 @@ function Search({ log, problem, where, go, server }: { log: Log; problem: Proble
       <AskAgents
         log={log} problem={problem} server={server} unclear={!!data && !data.found.length}
         onGroup={(chosen, group) => go({ problem: chosen, where: group })}
+        onRule={(chosen, group) => go({ step: "rule", problem: chosen, where: group })}
       />
     </>
   );
@@ -109,7 +110,12 @@ function Inside({ log, problem, where, go }: { log: Log; problem: Problem; where
           </div>
         ) : <p>None of the affected cases here has a note.</p>
       )}
-      {!everything && <div><button type="button" className="primary" onClick={() => go({ step: "report" })}>Write a report on this group</button></div>}
+      {!everything && (
+        <div className="row">
+          <button type="button" className="primary" onClick={() => go({ step: "report" })}>Write a report on this group</button>
+          {log.kind === "purchasing" && <button type="button" onClick={() => go({ step: "rule" })}>Test a rule for this group</button>}
+        </div>
+      )}
     </section>
   );
 }

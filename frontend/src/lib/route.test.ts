@@ -9,6 +9,7 @@ test("an address keeps the log, the step, the problem and the filter", () => {
   const address = logAddress("u12/3", "cause", "check_a", where);
   assert.deepEqual(readRoute(address), { page: "log", id: "u12/3", step: "cause", problem: "check_a", where });
   assert.equal(logAddress("s01", "look"), "#/log/s01/look");
+  assert.equal(readRoute(logAddress("s01", "rule")).step, "rule");
 });
 
 test("unknown, old and damaged addresses still open a page", () => {
