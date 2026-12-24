@@ -1,10 +1,11 @@
 """What each agent must hand over."""
 
+from functools import cache
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
-from autopilot.domain import ProblemKind, Scope
+from autopilot.domain import PURCHASE_TO_PAY, Group, ProblemKind, Scope, Vocabulary
 
 
 class _Strict(BaseModel):
@@ -45,6 +46,27 @@ class Finding(_Strict):
         if self.conclusion == "no_single_cause" and (has_cause or self.problem):
             raise ValueError("no_single_cause must not name a problem or cause.")
         return self
+
+
+def finding_for(words: Vocabulary) -> type[Finding]:
+    """The same form, offering only the problems and dimensions this log has."""
+    if words == PURCHASE_TO_PAY:
+        return Finding
+    return _finding(tuple(words.problems), words.dimensions)
+
+
+@cache
+def _finding(problems: tuple[str, ...], dimensions: tuple[str, ...]) -> type[Finding]:
+    group = create_model(
+        "Group", __base__=Group, __doc__="A slice of cases. Fields left empty match anything.",
+        **{d: (str | None, None) for d in dimensions},
+    )  # fmt: skip
+    old = Finding.model_fields
+    return create_model(
+        "Finding", __base__=Finding, __doc__=Finding.__doc__,
+        problem=(Literal[problems] | None, Field(None, description=old["problem"].description)),
+        cause=(group, Field(group(), description=old["cause"].description)),
+    )  # fmt: skip
 
 
 class Verdict(_Strict):

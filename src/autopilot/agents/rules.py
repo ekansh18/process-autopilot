@@ -12,13 +12,16 @@ from itertools import combinations
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
+from autopilot.domain import PURCHASE_TO_PAY, Vocabulary
 
 UNUSUAL = 8.0  # standard deviations above the average rate
 
 
 class RulesModel:
     name = "rules (no AI)"
+
+    def __init__(self, words: Vocabulary = PURCHASE_TO_PAY):
+        self._problems, self._dimensions = tuple(words.problems), words.dimensions
 
     async def ask(self, messages, tools, must_use=None) -> AIMessage:
         offered = {t["function"]["name"] for t in tools}
@@ -34,10 +37,10 @@ class RulesModel:
         compared = [a for a in answers if a.get("tool") == "compare_groups"]
         single = [a for a in compared if len(a["args"]["dimensions"]) == 1]
         if not single:
-            return _calls(*(_compare(p, [d]) for p in PROBLEM_KINDS for d in DIMENSIONS))
-        if len(single) == len(compared):
+            return _calls(*(_compare(p, [d]) for p in self._problems for d in self._dimensions))
+        pairs = list(combinations(self._dimensions, 2))
+        if len(single) == len(compared) and pairs:
             _, _, best = _most_unusual(single)
-            pairs = combinations(DIMENSIONS, 2)
             return _calls(*(_compare(best["args"]["problem"], list(p)) for p in pairs))
         score, group, answer = _most_unusual(compared)
         problem = answer["args"]["problem"]

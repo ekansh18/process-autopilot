@@ -44,12 +44,13 @@ class ChatModel:
         _require(settings, "autopilot_api_key", "autopilot_base_url", "autopilot_model")
         self.name = settings.autopilot_model
         self._settings, self._transport, self._sleep = settings, transport, sleep
+        self._options = {"temperature": 0}
 
     async def ask(self, messages, tools, must_use=None) -> AIMessage:
         body = {
             "model": self.name,
             "messages": convert_to_openai_messages(list(messages)),
-            "temperature": 0,
+            **self._options,
         }
         if tools:
             body["tools"] = list(tools)
@@ -67,6 +68,9 @@ class ChatModel:
                         raise ModelUnavailable(f"No answer: {type(error).__name__}") from error
                     await self._sleep(wait)
                     continue
+                if response.status_code == 400 and "temperature" in response.text and self._options:
+                    self._options = {}  # some models only accept their own default
+                    return await self.ask(messages, tools, must_use)
                 if response.is_success:
                     return _read(response)
                 asked = _seconds(response.headers.get("retry-after"))

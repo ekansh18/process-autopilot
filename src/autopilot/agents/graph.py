@@ -29,9 +29,11 @@ from autopilot.agents import prompts
 from autopilot.agents.events import EventLog
 from autopilot.agents.evidence import check_finding
 from autopilot.agents.llm import Model
-from autopilot.agents.schemas import Finding, Verdict
+from autopilot.agents.schemas import Verdict, finding_for
+from autopilot.domain import PURCHASE_TO_PAY, Vocabulary
 from autopilot.mcp_server.server import build_server
 from autopilot.mcp_server.toolbox import Toolbox
+from autopilot.mining.logs import Log
 from autopilot.sim.control import Approval, ApprovalMissing, change_id
 from autopilot.sim.policy import (
     EnableDuplicateCheck,
@@ -57,12 +59,23 @@ CHANGE_TOOLS = {
 
 
 class Erp(Protocol):
+    """Where the log comes from, and where a fix would go."""
+
     def observe(self, policy: Policy, period: int = 0) -> OCEL: ...
     def measure(self, policy: Policy, period: int = 0) -> dict: ...
     def trial(self, policy: Policy, change: PolicyChange, period: int = 0) -> dict: ...
     def apply(
         self, policy: Policy, change: PolicyChange, approval: Approval | None
     ) -> Policy: ...
+
+
+class LogOnly:
+    """A log someone uploaded. There is no ERP behind it, so a run ends with the explanation."""
+
+    def __init__(self, log: Log):
+        if not log.words.dimensions:
+            raise ValueError("This log has no attribute that cases can be compared by.")
+        self.log = log
 
 
 class State(TypedDict, total=False):
@@ -88,7 +101,7 @@ class State(TypedDict, total=False):
 class Autopilot:
     """One run on one ERP."""
 
-    def __init__(self, erp: Erp, model: Model, log: EventLog, checkpointer=None):
+    def __init__(self, erp: Erp | LogOnly, model: Model, log: EventLog, checkpointer=None):
         self._erp, self._model, self._log = erp, model, log
         self._graph = self._build().compile(checkpointer=checkpointer or InMemorySaver())
         self._config = {"configurable": {"thread_id": log.run_id}, "recursion_limit": 60}
@@ -140,9 +153,10 @@ class Autopilot:
     # Steps
 
     async def detect(self, state: State) -> State:
-        policy = Policy.model_validate(state["policy"])
-        toolbox = Toolbox(self._erp.observe(policy), policy)
-        answers = [toolbox.describe_log(), toolbox.list_deviations(), toolbox.get_policy()]
+        toolbox = self._open(state)
+        answers = [toolbox.describe_log(), toolbox.list_deviations()]
+        if toolbox.policy is not None:
+            answers.append(toolbox.get_policy())
         self._log.emit(
             "detect",
             "detected",
@@ -156,14 +170,14 @@ class Autopilot:
         return {
             "evidence": evidence,
             "messages": [
-                SystemMessage(prompts.INVESTIGATOR),
+                SystemMessage(prompts.instructions(toolbox.words)[0]),
                 HumanMessage(f"These questions were already answered:\n{briefing}\nInvestigate."),
             ],
         }
 
     async def investigate(self, state: State) -> State:
-        policy = Policy.model_validate(state["policy"])
-        toolbox = Toolbox(self._erp.observe(policy), policy, state["evidence"])
+        toolbox = self._open(state)
+        form = finding_for(toolbox.words)
         messages = list(state["messages"])
         calls, tool_calls = state["llm_calls"], state["tool_calls"]
         first_visit = state["finding"] is None
@@ -172,7 +186,7 @@ class Autopilot:
         async with Client(build_server(toolbox)) as client:
             tools = [_mcp_tool(t) for t in await client.list_tools()]
             names = {t["function"]["name"] for t in tools}
-            tools.append(submit_tool("submit_finding", Finding))
+            tools.append(submit_tool("submit_finding", form))
             for turn in range(turns):
                 last = turn == turns - 1
                 reply = await self._model.ask(
@@ -188,7 +202,7 @@ class Autopilot:
                     if call["name"] == "submit_finding" and not alone:
                         text = "Error: read the other answers first, then submit on its own."
                     elif call["name"] == "submit_finding":
-                        finding, text = _parse(Finding, call["args"])
+                        finding, text = _parse(form, call["args"])
                     elif call["name"] not in names:
                         text = f"Error: Unknown tool {call['name']!r}."
                     elif tool_calls >= MAX_TOOL_CALLS:
@@ -220,7 +234,8 @@ class Autopilot:
         return json.dumps(answer, ensure_ascii=False)
 
     async def check_evidence(self, state: State) -> State:
-        problems = check_finding(Finding.model_validate(state["finding"]), state["evidence"])
+        form = finding_for(self._words())
+        problems = check_finding(form.model_validate(state["finding"]), state["evidence"])
         if not problems:
             self._log.emit("check_evidence", "evidence_confirmed")
             return {}
@@ -248,7 +263,7 @@ class Autopilot:
             "submit_verdict",
             Verdict,
             [
-                SystemMessage(prompts.CRITIC),
+                SystemMessage(prompts.instructions(self._words())[1]),
                 HumanMessage(
                     "\n".join(
                         [
@@ -274,6 +289,8 @@ class Autopilot:
             return update | {"messages": [*state["messages"], HumanMessage(note)]}
         if finding["conclusion"] != "root_cause":
             return update | self._end("critique", finding["conclusion"], finding["summary"])
+        if isinstance(self._erp, LogOnly):
+            return update | self._end("critique", "explained", finding["summary"])
         return update
 
     async def design(self, state: State) -> State:
@@ -337,6 +354,15 @@ class Autopilot:
         return {"verification": result} | self._end("verify", "applied", "The fix is in force.")
 
     # Helpers
+
+    def _open(self, state: State) -> Toolbox:
+        if isinstance(self._erp, LogOnly):
+            return Toolbox(self._erp.log, None, state["evidence"])
+        policy = Policy.model_validate(state["policy"])
+        return Toolbox(self._erp.observe(policy), policy, state["evidence"])
+
+    def _words(self) -> Vocabulary:
+        return self._erp.log.words if isinstance(self._erp, LogOnly) else PURCHASE_TO_PAY
 
     def _end(self, step: str, outcome: str, reason: str) -> State:
         self._log.emit(step, "ended", outcome=outcome, reason=reason)

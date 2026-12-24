@@ -20,7 +20,8 @@ def settings(**values):
 
 @pytest.fixture(autouse=True)
 def no_real_settings(monkeypatch):
-    for name in ("AUTOPILOT_API_KEY", "AUTOPILOT_BASE_URL", "AUTOPILOT_MODEL"):
+    for name in ("API_KEY", "BASE_URL", "MODEL", "ALLOW_OTHER_SERVICES"):
+        name = f"AUTOPILOT_{name}"
         monkeypatch.delenv(name, raising=False)
 
 
@@ -53,6 +54,40 @@ def test_openrouter_is_limited_to_free_models():
     with pytest.raises(ValidationError, match=":free"):
         settings(**openrouter)
     assert settings(**openrouter | {"autopilot_model": "lab/model:free"})
+
+
+OTHER = READY | {"autopilot_allow_other_services": "yes"}
+
+
+@pytest.mark.parametrize(
+    "url", ["https://api.openai.com/v1", "http://localhost:11434/v1", "https://openrouter.ai/api/v1"]
+)
+def test_another_service_can_be_allowed(url):
+    assert settings(**OTHER | {"autopilot_base_url": url}).autopilot_base_url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://api.openai.com/v1", "https://me:pw@api.openai.com/v1", "https://x.com/v1?key=1", "ftp://x", "x", "https://"],
+)
+def test_an_unsafe_address_is_refused_even_then(url):
+    with pytest.raises(ValidationError, match="plain https"):
+        settings(**OTHER | {"autopilot_base_url": url})
+
+
+def test_a_model_that_refuses_a_temperature_is_asked_without_one():
+    bodies = []
+
+    def service(request):
+        bodies.append(json.loads(request.content))
+        if "temperature" in bodies[-1]:
+            return httpx.Response(400, json={"error": "Unsupported value: 'temperature'"})
+        return reply("hello")
+
+    model = ChatModel(settings(**READY), httpx.MockTransport(service))
+    for _ in range(2):
+        assert asyncio.run(model.ask([HumanMessage("hi")], [])).content == "hello"
+    assert ["temperature" in b for b in bodies] == [True, False, False]
 
 
 def test_status_never_shows_the_key():

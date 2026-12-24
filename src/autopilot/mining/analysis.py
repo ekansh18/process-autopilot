@@ -7,7 +7,7 @@ import pm4py
 from pm4py.objects.ocel.obj import OCEL
 from scipy.stats import binom
 
-from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
+from autopilot.domain import PURCHASE_TO_PAY, Vocabulary
 
 MIN_GROUP = 20  # below this, a high rate is likely to be chance
 LUCK = 0.001  # strict, because an investigation looks at many groups
@@ -16,21 +16,17 @@ MAX_FLOWS = 20
 MAX_NOTES = 12
 EXAMPLES = 5
 
-PROBLEM_MEANINGS = {
-    "paid_before_receipt": "An invoice was paid before the goods were received.",
-    "duplicate_payment": "The same invoice reference was paid more than once.",
-    "late_payment": "An invoice was paid after its due date.",
-}
-
 Where = Mapping[str, str] | None
 
 
-def select(cases: pd.DataFrame, where: Where = None) -> pd.DataFrame:
+def select(
+    cases: pd.DataFrame, where: Where = None, words: Vocabulary = PURCHASE_TO_PAY
+) -> pd.DataFrame:
     """Orders matching every condition, e.g. {"supplier": "X", "priority": "rush"}."""
     chosen = pd.Series(True, index=cases.index)
     for dimension, value in (where or {}).items():
-        _check(dimension, DIMENSIONS, "dimension")
-        _check(value, _values(cases, dimension), f"value for {dimension}")
+        _check(dimension, words.dimensions, "dimension")
+        _check(value, values(cases, dimension), f"value for {dimension}")
         chosen &= cases[dimension] == value
     return cases[chosen]
 
@@ -42,24 +38,27 @@ def describe_log(ocel: OCEL, cases: pd.DataFrame) -> dict:
         "events": len(ocel.events),
         "first_event": _time(times.min()),
         "last_event": _time(times.max()),
-        "objects": _counts(ocel.objects["ocel:type"]),
-        "activities": _counts(ocel.events["ocel:activity"]),
-        "dimensions": {d: _values(cases, d) for d in DIMENSIONS},
-        "problems": PROBLEM_MEANINGS,
+        "objects": counts(ocel.objects["ocel:type"]),
+        "activities": counts(ocel.events["ocel:activity"]),
+        "dimensions": {d: values(cases, d) for d in PURCHASE_TO_PAY.dimensions},
+        "problems": dict(PURCHASE_TO_PAY.problems),
     }
 
 
-def list_deviations(cases: pd.DataFrame, where: Where = None) -> dict:
-    chosen = select(cases, where)
+def list_deviations(
+    cases: pd.DataFrame, where: Where = None, words: Vocabulary = PURCHASE_TO_PAY
+) -> dict:
+    chosen = select(cases, where, words)
+    has_amounts = "amount" in cases and pd.api.types.is_numeric_dtype(cases["amount"])
     problems = []
-    for problem in PROBLEM_KINDS:
+    for problem in words.problems:
         affected = chosen[chosen[problem]]
         problems.append(
             {
                 "problem": problem,
                 "orders": len(affected),
                 "rate": _ratio(len(affected), len(chosen)),
-                "amount": round(float(affected["amount"].sum()), 2),
+                **({"amount": round(float(affected["amount"].sum()), 2)} if has_amounts else {}),
                 "examples": sorted(affected.index)[:EXAMPLES],
             }
         )
@@ -67,19 +66,23 @@ def list_deviations(cases: pd.DataFrame, where: Where = None) -> dict:
 
 
 def compare_groups(
-    cases: pd.DataFrame, problem: str, dimensions: Sequence[str], where: Where = None
+    cases: pd.DataFrame,
+    problem: str,
+    dimensions: Sequence[str],
+    where: Where = None,
+    words: Vocabulary = PURCHASE_TO_PAY,
 ) -> dict:
     """How often a problem happens per group. Lift 3.0 means three times the average rate.
 
     `expected` is the number of violations the group would have at the average rate.
     """
-    _check(problem, PROBLEM_KINDS, "problem")
+    _check(problem, tuple(words.problems), "problem")
     if len(dimensions) not in (1, 2) or len(set(dimensions)) != len(dimensions):
         raise ValueError("Give one or two different dimensions.")
     for dimension in dimensions:
-        _check(dimension, DIMENSIONS, "dimension")
+        _check(dimension, words.dimensions, "dimension")
 
-    chosen = select(cases, where)
+    chosen = select(cases, where, words)
     total = int(chosen[problem].sum())
     overall = total / len(chosen) if len(chosen) else 0
     grouped = chosen.groupby(list(dimensions))[problem].agg(["size", "sum"]).reset_index()
@@ -115,18 +118,20 @@ def chance(violations: int, orders: int, average: float) -> float:
     return float(binom.sf(violations - 1, orders, average))
 
 
-def narrow_down(cases: pd.DataFrame, problem: str, where: Where) -> dict:
+def narrow_down(
+    cases: pd.DataFrame, problem: str, where: Where, words: Vocabulary = PURCHASE_TO_PAY
+) -> dict:
     """Within one group, compare every dimension not used yet, all at once."""
-    _check(problem, PROBLEM_KINDS, "problem")
+    _check(problem, tuple(words.problems), "problem")
     if not where:
         raise ValueError("Give the group to look into, for example a supplier.")
-    chosen = select(cases, where)
+    chosen = select(cases, where, words)
     violations = int(chosen[problem].sum())
     within = {}
-    for dimension in DIMENSIONS:
+    for dimension in words.dimensions:
         if dimension in where:
             continue
-        groups = compare_groups(cases, problem, [dimension], where)["groups"]
+        groups = compare_groups(cases, problem, [dimension], where, words)["groups"]
         within[dimension] = [
             {"value": g[dimension]}
             | {k: g[k] for k in ("orders", "violations", "rate", "could_be_chance", "small_sample")}
@@ -141,18 +146,23 @@ def narrow_down(cases: pd.DataFrame, problem: str, where: Where) -> dict:
     }
 
 
-def read_notes(cases: pd.DataFrame, problem: str, where: Where = None) -> dict:
+def read_notes(
+    cases: pd.DataFrame,
+    problem: str,
+    where: Where = None,
+    words: Vocabulary = PURCHASE_TO_PAY,
+) -> dict:
     """What people wrote on the invoices of orders showing this problem, most frequent first."""
-    _check(problem, PROBLEM_KINDS, "problem")
-    chosen = select(cases, where)
+    _check(problem, tuple(words.problems), "problem")
+    chosen = select(cases, where, words)
     affected = chosen[chosen[problem]]
-    counts = sorted(_counts(affected["note"].dropna()).items(), key=lambda item: -item[1])
+    found = sorted(counts(affected["note"].dropna()).items(), key=lambda item: -item[1])
     return {
         "problem": problem,
         "orders": len(affected),
-        "orders_with_note": sum(count for _, count in counts),
-        "notes": [{"note": note, "orders": count} for note, count in counts[:MAX_NOTES]],
-        "notes_not_shown": max(0, len(counts) - MAX_NOTES),
+        "orders_with_note": sum(count for _, count in found),
+        "notes": [{"note": note, "orders": count} for note, count in found[:MAX_NOTES]],
+        "notes_not_shown": max(0, len(found) - MAX_NOTES),
     }
 
 
@@ -162,8 +172,11 @@ def process_map(ocel: OCEL, cases: pd.DataFrame, where: Where = None) -> dict:
     if chosen.empty:
         return {"orders": 0, "activities": [], "flows": [], "flows_not_shown": 0}
     flat = pm4py.ocel_flattening(ocel, "order")
-    flat = flat[flat["case:concept:name"].isin(chosen.index)]
-    counts, _, _ = pm4py.discover_dfg(flat)
+    return flow_map(flat[flat["case:concept:name"].isin(chosen.index)], len(chosen))
+
+
+def flow_map(flat: pd.DataFrame, orders: int) -> dict:
+    followed, _, _ = pm4py.discover_dfg(flat)
     waits, _, _ = pm4py.discover_performance_dfg(flat, perf_aggregation_key="median")
     flows = [
         {
@@ -172,13 +185,13 @@ def process_map(ocel: OCEL, cases: pd.DataFrame, where: Where = None) -> dict:
             "count": int(count),
             "median_days": round(float(_median(waits[source, target])) / 86_400, 1),
         }
-        for (source, target), count in counts.items()
+        for (source, target), count in followed.items()
     ]
     flows.sort(key=lambda f: (-f["count"], f["from"], f["to"]))
     return {
-        "orders": len(chosen),
+        "orders": orders,
         "activities": [
-            {"activity": a, "count": c} for a, c in _counts(flat["concept:name"]).items()
+            {"activity": a, "count": c} for a, c in counts(flat["concept:name"]).items()
         ],
         "flows": flows[:MAX_FLOWS],
         "flows_not_shown": max(0, len(flows) - MAX_FLOWS),
@@ -228,11 +241,11 @@ def _check(value: str, allowed: Sequence[str], what: str) -> None:
         raise ValueError(f"Unknown {what} {value!r}. Allowed: {', '.join(allowed)}.")
 
 
-def _values(cases: pd.DataFrame, dimension: str) -> list[str]:
+def values(cases: pd.DataFrame, dimension: str) -> list[str]:
     return sorted(cases[dimension].dropna().unique().tolist())
 
 
-def _counts(column: pd.Series) -> dict[str, int]:
+def counts(column: pd.Series) -> dict[str, int]:
     return {str(k): int(v) for k, v in column.value_counts().sort_index().items()}
 
 

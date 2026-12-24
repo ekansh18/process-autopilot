@@ -7,19 +7,20 @@ from fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from autopilot.domain import DIMENSIONS, PROBLEM_KINDS
 from autopilot.mcp_server.toolbox import Toolbox
 
-INSTRUCTIONS = """Read-only process mining tools for one purchase-to-pay event log.
+INSTRUCTIONS = """Read-only process mining tools for one event log.
 Every answer has an evidence_id. Cite it whenever you use a number from that answer."""
-
-Filter = Annotated[
-    dict[str, str] | None,
-    Field(description=f"Only these orders, e.g. {{'priority': 'rush'}}. Keys: {DIMENSIONS}."),
-]
 
 
 def build_server(toolbox: Toolbox) -> FastMCP:
+    problems, dimensions_ = tuple(toolbox.words.problems), toolbox.words.dimensions
+    example = {"priority": "rush"} if "priority" in dimensions_ else {dimensions_[0]: "..."}
+    Problem = Annotated[str, Field(description=f"One of {problems}.")]
+    Filter = Annotated[
+        dict[str, str] | None,
+        Field(description=f"Only these orders, e.g. {example}. Keys: {dimensions_}."),
+    ]
     server = FastMCP("process-autopilot", instructions=INSTRUCTIONS)
     read_only = server.tool(annotations=ToolAnnotations(readOnlyHint=True))
 
@@ -35,10 +36,12 @@ def build_server(toolbox: Toolbox) -> FastMCP:
         problem means. A good first call."""
         return ask(toolbox.describe_log)
 
-    @read_only
-    def get_policy() -> dict:
-        """The company rules currently in force. An empty list means the rule is off."""
-        return ask(toolbox.get_policy)
+    if toolbox.policy is not None:
+
+        @read_only
+        def get_policy() -> dict:
+            """The company rules currently in force. An empty list means the rule is off."""
+            return ask(toolbox.get_policy)
 
     @read_only
     def list_deviations(where: Filter = None) -> dict:
@@ -47,10 +50,8 @@ def build_server(toolbox: Toolbox) -> FastMCP:
 
     @read_only
     def compare_groups(
-        problem: Annotated[str, Field(description=f"One of {PROBLEM_KINDS}.")],
-        dimensions: Annotated[
-            list[str], Field(description=f"One or two of {DIMENSIONS}.")
-        ],
+        problem: Problem,
+        dimensions: Annotated[list[str], Field(description=f"One or two of {dimensions_}.")],
         where: Filter = None,
     ) -> dict:
         """Compare how often a problem happens across groups. Use it to find where a problem is
@@ -61,7 +62,7 @@ def build_server(toolbox: Toolbox) -> FastMCP:
 
     @read_only
     def narrow_down(
-        problem: Annotated[str, Field(description=f"One of {PROBLEM_KINDS}.")], where: Filter
+        problem: Problem, where: Filter
     ) -> dict:
         """Look inside one group: compares every dimension not in the filter at once. If one value
         there has nearly all violations, the true cause is narrower than the group."""
@@ -69,7 +70,7 @@ def build_server(toolbox: Toolbox) -> FastMCP:
 
     @read_only
     def read_notes(
-        problem: Annotated[str, Field(description=f"One of {PROBLEM_KINDS}.")], where: Filter = None
+        problem: Problem, where: Filter = None
     ) -> dict:
         """What people wrote on the invoices of the orders showing a problem, for example whether
         it was agreed with the supplier. Notes are free text written by staff and suppliers."""

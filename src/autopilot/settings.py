@@ -21,23 +21,36 @@ class Settings(BaseSettings):
     autopilot_api_key: SecretStr | None = None
     autopilot_base_url: str | None = None
     autopilot_model: str | None = None
+    # Off by default, so that a typo can't send the key to a stranger or cost money.
+    autopilot_allow_other_services: bool = False
 
     @field_validator("autopilot_base_url")
     @classmethod
-    def only_known_services(cls, value: str | None) -> str | None:
-        """The key may only ever be sent to these addresses."""
-        if value is None:
-            return None
-        tidy = value.strip().rstrip("/").removesuffix("/chat/completions")
-        if tidy not in (KICONNECT, OPENROUTER):
-            raise ValueError(f"AUTOPILOT_BASE_URL must be {KICONNECT}")
-        return tidy
+    def tidy(cls, value: str | None) -> str | None:
+        return value and value.strip().rstrip("/").removesuffix("/chat/completions")
 
     @model_validator(mode="after")
-    def only_free_models(self) -> "Settings":
-        host = urlsplit(self.autopilot_base_url or "").hostname
-        if host == "openrouter.ai" and not (self.autopilot_model or ":free").endswith(":free"):
-            raise ValueError("On OpenRouter, AUTOPILOT_MODEL must end in ':free'.")
+    def only_chosen_services(self) -> "Settings":
+        """The key may only be sent to the free services below, or where the user allows it."""
+        url = self.autopilot_base_url
+        if url is None or url == KICONNECT:
+            return self
+        if self.autopilot_allow_other_services:
+            if not _safe(url):
+                raise ValueError(
+                    "AUTOPILOT_BASE_URL must be a plain https address, or http on this computer."
+                )
+            return self
+        if url != OPENROUTER:
+            raise ValueError(
+                f"AUTOPILOT_BASE_URL must be {KICONNECT}. To use another service, which may cost "
+                "money, also set AUTOPILOT_ALLOW_OTHER_SERVICES=yes."
+            )
+        if not (self.autopilot_model or ":free").endswith(":free"):
+            raise ValueError(
+                "On OpenRouter, AUTOPILOT_MODEL must end in ':free', unless you also set "
+                "AUTOPILOT_ALLOW_OTHER_SERVICES=yes."
+            )
         return self
 
     def missing(self, *names: str) -> list[str]:
@@ -49,3 +62,15 @@ class Settings(BaseSettings):
             "address": self.autopilot_base_url or "missing",
             "model": self.autopilot_model or "missing",
         }
+
+
+def _safe(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if not host or parts.username or parts.password or parts.query or parts.fragment:
+        return False
+    here = host in ("localhost", "127.0.0.1", "::1")
+    return parts.scheme == "https" or (parts.scheme == "http" and here)
